@@ -74,7 +74,7 @@ function topupTable(rows, editable, done) {
     { label: "Amount", num: true, render: (r) => fmtMoney(r.amount) },
     { label: "Method", render: (r) => r.method || "—" },
     { label: "Reference", render: (r) => cliMono(r.reference || "—") },
-    { label: "Note", render: (r) => r.note || "" },
+    { label: "Note", render: (r) => noPlus(r.note) || "" },
     { label: "Status", render: (r) => statusBadge(r.status === "approved" ? "paid" : r.status, r.status) },
     { label: "", render: (r) => (editable && r.status === "pending" ? h("div", { class: "row-actions" },
       h("button", { class: "btn small primary", onclick: busy(async () => { await run(() => api("POST", `reseller-topups/${r.id}/approve`), `${fmtMoney(r.amount)} added to ${r.reseller}.`); done(); }) }, "Approve"),
@@ -229,7 +229,7 @@ async function resellerDetail(root, id) {
         { label: "Amount", num: true, render: (l) => h("span", { class: "num " + (Number(l.amount) < 0 ? "bad" : "good") }, fmtMoney(l.amount)) },
         { label: "Before", num: true, render: (l) => (["refill", "takeback"].includes(l.kind) ? "" : fmtMoney(l.balance_before)) },
         { label: "After", num: true, render: (l) => (["refill", "takeback"].includes(l.kind) ? h("small", { class: "muted" }, `customer ${fmtMoney(l.customer_balance_after)}`) : fmtMoney(l.balance_after)) },
-        { label: "Note", render: (l) => l.note },
+        { label: "Note", render: (l) => noPlus(l.note) },
         { label: "By", render: (l) => l.created_by },
       ], res.rows, { emptyTitle: "No wallet movements yet." }));
   }

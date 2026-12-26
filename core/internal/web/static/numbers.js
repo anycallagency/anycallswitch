@@ -15,7 +15,6 @@ const nmNum = (n) => Number(n || 0);
 const nmInt = (n) => fmtInt(Math.round(nmNum(n)));
 const nmPct = (v) => (v === null || v === undefined ? nmDash() : h("span", { class: nmNum(v) >= 0 ? "good" : "bad" }, `${nmNum(v).toFixed(1)}%`));
 const nmProfit = (v) => h("span", { class: nmNum(v) > 0 ? "good" : nmNum(v) < 0 ? "bad" : "" }, fmtMoney(v));
-const nmPlus = (n) => (n ? "+" + String(n).replace(/^\+/, "") : "");
 const nmKycBadge = (s) => (s && s !== "none" ? nmBadge(KYC_TONE[s], (KYC_LABEL[s] || s).toUpperCase()) : nmDash());
 const nmCallerOK = (r) => r.customer_id && r.callerid_allowed && r.outbound_allowed && !r.outbound_blocked;
 const nmHead = (title, sub, ...right) => {
@@ -89,7 +88,7 @@ async function pageNumbersOverview(root) {
         money ? { label: "Profit", num: true, render: (c) => nmProfit(c.profit) } : null], d.by_customer || [], { emptyTitle: "No customer activity" }));
     const nums = [...(d.numbers || [])].sort((a, b) => (b.calls - a.calls) || (nmNum(b.revenue) - nmNum(a.revenue)));
     const numCols = [
-      { label: "Number", key: "number", render: (r) => h("span", { class: "nm-flags" }, h("span", { class: "mono" }, nmPlus(r.number)),
+      { label: "Number", key: "number", render: (r) => h("span", { class: "nm-flags" }, h("span", { class: "mono" }, phoneNum(r.number)),
         r.flag_no_forward ? nmBadge("err", "NO FORWARD", "Active but no forward target set") : null,
         r.flag_all_noanswer ? nmBadge("err", "ALL MISSED", "Took calls, none answered") : null) },
       { label: "Type", key: "number_type", hideBelow: "xl", render: (r) => h("span", { class: "mono" }, String(r.number_type || "").toUpperCase()) },
@@ -163,7 +162,7 @@ async function nmForwarding(r, reload) {
     f.inputs.failover_to.closest("label").hidden = t !== "sip" && t !== "ip";
   };
   f.inputs.dest_type.addEventListener("change", sync); sync();
-  const close = drawer(`Forwarding ${nmPlus(cur.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
+  const close = drawer(`Forwarding ${phoneNum(cur.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
     const v = f.read();
     if (v.dest_type !== "sip") v.sip_account_id = null;
     if (v.dest_type !== "forward") v.forward_to = "";
@@ -189,7 +188,7 @@ function nmSecurity(r, reload) {
     { name: "dedicated_ip", label: "Dedicated IP", placeholder: "203.0.113.20", help: "Calls for this number go only to this address. Leave blank for none." },
     { name: "dedicated_port", label: "Dedicated port", type: "number", nullable: true, placeholder: "5060", help: "Blank means 5060." },
   ], r);
-  const close = drawer(`Security / caller ID ${nmPlus(r.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
+  const close = drawer(`Security / caller ID ${phoneNum(r.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
     const v = f.read();
     if (v.dedicated_port === 0) v.dedicated_port = null;
     await run(() => api("PATCH", `numbers/${r.id}`, v), "Security saved.");
@@ -221,22 +220,22 @@ async function pageNumbers(root) {
     { label: "Reactivate", show: () => r.status === "suspended", run: () => act(r, "activate", load) },
     r.listed ? { label: "Unlist (hide from buy)", run: () => list(r, load, false) } : { label: "List for sale", run: () => list(r, load, true) },
     r.status === "blocked" ? { label: "Unblock", run: () => act(r, "unblock", load) } : { label: "Block", tone: "crit", run: async () => {
-      if (await confirmBox(`Block ${nmPlus(r.number)}?`, "Calls to it are refused until you unblock it.", "Block", true)) act(r, "block", load);
+      if (await confirmBox(`Block ${phoneNum(r.number)}?`, "Calls to it are refused until you unblock it.", "Block", true)) act(r, "block", load);
     } },
     { label: "Release to inventory", tone: "crit", show: () => !!r.customer_id, run: async () => {
-      const ok = await confirmBox(`Release ${nmPlus(r.number)} to inventory?`,
+      const ok = await confirmBox(`Release ${phoneNum(r.number)} to inventory?`,
         r.status === "reserved" ? "It goes back in stock. If the customer paid for it and it was never activated, the money goes back to their balance." : "It goes back in stock and the customer stops getting its calls. No money is returned.",
         "Release", true, { impact: [`Holder: ${r.customer_name}`, "Forwarding and failover are cleared"] });
       if (ok) act(r, "release", load);
     } },
     { label: "Delete number", tone: "crit", run: async () => {
-      if (!await confirmBox(`Delete ${nmPlus(r.number)}?`, "Permanently remove it from inventory. This cannot be undone.", "Delete", true,
+      if (!await confirmBox(`Delete ${phoneNum(r.number)}?`, "Permanently remove it from inventory. This cannot be undone.", "Delete", true,
         { impact: ["Its forwarding and custom prices are removed", "Past charges and call records are kept"], phrase: r.number })) return;
       await run(() => api("DELETE", `numbers/${r.id}`), "Number deleted."); load();
     } },
   ];
   const cols = [
-    { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, nmPlus(r.number)) },
+    { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, phoneNum(r.number)) },
     { label: "Provider", key: "provider_name", render: (r) => r.provider_name || h("span", { class: "muted" }, "manual") },
     { label: "Type", key: "number_type", render: (r) => h("span", { class: "mono" }, String(r.number_type || "").toUpperCase()) },
     { label: "Cat", key: "kyc_required", render: (r) => (r.kyc_required ? nmBadge("warn", "KYC") : h("span", { class: "mono muted" }, "NON_KYC")) },
@@ -291,14 +290,14 @@ function nmAssign(r, reload) {
     const v = f.read();
     const res = await run(() => api("POST", `numbers/${r.id}/action`, { action: "assign", customer_id: v.customer_id }));
     toast(res.message); close(); reload();
-  }) }, "Assign")], { sub: nmPlus(r.number) });
+  }) }, "Assign")], { sub: phoneNum(r.number) });
 }
 
 function nmWaive(r, reload) {
   const f = form([{ type: "heading", label: "Waiver" }, { name: "note", label: "Reason (optional)", type: "textarea", placeholder: "Why this number is being activated without KYC",
     help: "Recorded as a KYC waiver, not an approval." }]);
   const close = drawer("Activate without KYC", h("div", {},
-    h("p", { class: "muted" }, "Bring ", h("b", { class: "mono" }, nmPlus(r.number)), " live for ", h("b", {}, r.customer_name || "its holder"),
+    h("p", { class: "muted" }, "Bring ", h("b", { class: "mono" }, phoneNum(r.number)), " live for ", h("b", {}, r.customer_name || "its holder"),
       " by waiving the identity check. Its billing starts now."), f.el),
   [h("button", { class: "btn primary", onclick: busy(async () => {
     const res = await run(() => api("POST", `numbers/${r.id}/action`, { action: "activate", note: f.read().note }));
@@ -354,7 +353,7 @@ async function nmEditNumber(row, reload) {
     close(); reload();
   });
   close = drawer(row ? "Edit number" : "Add number", t.el, editable ? [h("button", { class: "btn primary", onclick: save }, row ? "Save" : "Add number")] : [],
-    { sub: row ? nmPlus(row.number) : "Numbers are usually stocked from a provider.", status: row ? nmStatus(row.status) : null });
+    { sub: row ? phoneNum(row.number) : "Numbers are usually stocked from a provider.", status: row ? nmStatus(row.status) : null });
 }
 
 /* nmBulk: change many numbers at once. Numbers come from the ticked rows or a pasted list. */
@@ -421,11 +420,11 @@ const ORDER_LABEL = { buy: "Bought", renew: "Monthly fee", release: "Given back"
 function orderColumns(withCustomer) {
   return [
     { label: "When", render: (r) => fmtTime(r.created_at) },
-    { label: "Number", render: (r) => h("span", { class: "mono" }, nmPlus(r.number)) },
+    { label: "Number", render: (r) => h("span", { class: "mono" }, phoneNum(r.number)) },
     withCustomer ? { label: "Customer", key: "customer" } : null,
     { label: "What", render: (r) => statusBadge(r.action === "suspend" || r.action === "block" ? "suspended" : r.action === "renew" || r.action === "buy" || r.action === "activate" ? "paid" : "", ORDER_LABEL[r.action] || r.action) },
     { label: "Amount", num: true, render: (r) => (Number(r.amount) ? fmtMoney(r.amount) : "") },
-    { label: "Note", cls: "wrap", render: (r) => h("span", { class: "muted" }, r.note) },
+    { label: "Note", cls: "wrap", render: (r) => h("span", { class: "muted" }, noPlus(r.note)) },
   ].filter(Boolean);
 }
 function numberOrdersTable(didID) {
@@ -639,7 +638,7 @@ async function nmStatement(r) {
   const res = await GET(`number-providers/payments?provider_id=${r.provider_id}`);
   drawer(`Statement — ${r.provider_name}`, table([
     { label: "When", render: (e) => fmtTime(e.at), plain: true },
-    { label: "What", render: (e) => (e.type === "payment" ? (e.kind === "adjust" ? "Correction" : "Payment") : `Cost: ${ORDER_LABEL[e.kind] || e.kind} ${nmPlus(e.reference)}`) },
+    { label: "What", render: (e) => (e.type === "payment" ? (e.kind === "adjust" ? "Correction" : "Payment") : `Cost: ${ORDER_LABEL[e.kind] || e.kind} ${phoneNum(e.reference)}`) },
     { label: "Amount", num: true, render: (e) => nmProfit(e.amount) },
     { label: "Note", cls: "wrap", render: (e) => h("span", { class: "muted" }, [e.type === "payment" ? e.reference : "", e.note].filter(Boolean).join(" · ")) },
   ], res.entries, { emptyTitle: "No entries yet." }), [], { wide: true });
@@ -668,7 +667,7 @@ async function nmProviderDetail(root, p) {
     searchHint: "Search numbers…",
     facets: [{ label: "Available", params: { status: "available" } }, { label: "Active", params: { status: "active" } }, { label: "Reserved", params: { status: "reserved" } }],
     columns: [
-      { label: "Number", key: "number", render: (n) => h("span", { class: "mono" }, nmPlus(n.number)) },
+      { label: "Number", key: "number", render: (n) => h("span", { class: "mono" }, phoneNum(n.number)) },
       { label: "Type", key: "number_type", render: (n) => h("span", { class: "mono" }, String(n.number_type || "").toUpperCase()) },
       { label: "Status", key: "status", render: (n) => nmStatus(n.status) },
       { label: "Holder", key: "customer_name", render: (n) => n.customer_name || nmDash() },
@@ -737,7 +736,7 @@ async function pageNumberPricing(root) {
     nmCard("Customer", "Pick a customer to view and set their number prices.", null, h("div", { class: "card-body nm-pick" }, pickEl)),
     ovr, list, nmSec("All custom prices", "Every per-customer override across all customers."), allSlot));
   const scopeLabel = (o) => (o.scope === "all" ? "All this customer's numbers" : o.scope === "provider" ? `Provider: ${o.provider_name}`
-    : o.scope === "type" ? `${numTypeLabel(o.number_type)}${o.provider_name ? " · " + o.provider_name : ""}` : `Number ${nmPlus(o.number)}`);
+    : o.scope === "type" ? `${numTypeLabel(o.number_type)}${o.provider_name ? " · " + o.provider_name : ""}` : `Number ${phoneNum(o.number)}`);
   const pr = (v, d = 2) => (v == null ? h("span", { class: "faint" }, "list") : fmtMoney(v, d));
   let refresh, reloadAll;
   const cols = (withCust) => [
@@ -789,7 +788,7 @@ async function nmPriceEdit(custID, o, provs, reload) {
       help: "The narrowest match wins: one number, then a type, then a provider, then all numbers." },
     { name: "provider_id", label: "Provider", type: "select", int: true, search: true, options: [["", "Select a provider…"], ...provs.map((p) => [p.id, p.name])] },
     { name: "number_type", label: "Number type", type: "select", options: NUM_TYPES },
-    { name: "did_id", label: "Number", type: "select", int: true, search: true, options: [["", nums.length ? "Select a number…" : "This customer holds no numbers"], ...nums.map((n) => [n.id, `${nmPlus(n.number)} (${numTypeLabel(n.number_type)})`])] },
+    { name: "did_id", label: "Number", type: "select", int: true, search: true, options: [["", nums.length ? "Select a number…" : "This customer holds no numbers"], ...nums.map((n) => [n.id, `${phoneNum(n.number)} (${numTypeLabel(n.number_type)})`])] },
     { type: "heading", label: "Prices (blank = inherit)" },
     { name: "setup_price", label: "Setup", type: "money", placeholder: "blank = inherit" },
     { name: "monthly_price", label: "Monthly", type: "money", placeholder: "blank = inherit" },
@@ -833,7 +832,7 @@ async function pageKyc(root) {
       [h("button", { class: "btn primary", onclick: busy(async () => {
         const res = await run(() => api("POST", `numbers/${r.id}/action`, { action: "activate", note: f.read().note }));
         toast(res.message); close(); reload();
-      }) }, approved ? "Activate" : "Waive & activate")], { sub: `${nmPlus(r.number)} · ${r.customer_name}` });
+      }) }, approved ? "Activate" : "Waive & activate")], { sub: `${phoneNum(r.number)} · ${r.customer_name}` });
   };
   const reject = (sub) => {
     const f = form([{ type: "heading", label: "Decision" }, { name: "note", label: "Reason", type: "textarea", required: true, placeholder: "Why the submission was not approved", help: "Shown to the customer, who can fix it and submit again." }]);
@@ -846,7 +845,7 @@ async function pageKyc(root) {
   const parts = [];
   if (d.reserved_pending.length) {
     parts.push(nmCard("Reserved — awaiting KYC", `${d.reserved_pending.length} number(s) held, not yet live`, null, table([
-      { label: "Number", render: (r) => h("span", { class: "mono" }, nmPlus(r.number)) },
+      { label: "Number", render: (r) => h("span", { class: "mono" }, phoneNum(r.number)) },
       { label: "Type", render: (r) => h("span", { class: "mono" }, String(r.number_type || "").toUpperCase()) },
       { label: "Customer", render: (r) => h("span", {}, h("b", {}, r.customer_name), h("span", { class: "muted" }, `  ${r.email}`)) },
       { label: "KYC status", render: (r) => nmKycBadge(r.kyc_status) },

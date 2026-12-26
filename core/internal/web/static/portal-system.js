@@ -130,7 +130,7 @@ async function psysTicket(root, id, ctx) {
       h("span", { class: "mono muted" }, psysTime(c.start)), " ", statusBadge(c.disposition), " ", c.billsec ? `${fmtDur(c.billsec)} talk` : h("span", { class: "muted" }, "no answer"))))
       : h("span", { class: "muted" }, "no matching call found"));
     const samples = t.samples && t.samples.length ? psysCardTable("Numbers on this ticket", "Looked up in your call records.", table([
-      { key: "number", label: "Number", render: (s) => h("span", { class: "mono" }, s.number) },
+      { key: "number", label: "Number", render: (s) => h("span", { class: "mono" }, phoneNum(s.number)) },
       { key: "at", label: "When", render: (s) => (s.at ? psysTime(s.at) : "—") },
       { key: "seen", label: "What our records show", cls: "wrap", render: seen },
     ], t.samples, { card: true })) : null;

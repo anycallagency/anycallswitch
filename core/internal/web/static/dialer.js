@@ -100,7 +100,7 @@ async function pageAiSetup(root) {
     table([
       { label: "Started", render: (r) => fmtTime(r.started_at) }, { label: "Agent", key: "agent" }, { label: "Customer", render: (r) => r.customer || "House" },
       { label: "Dir", render: (r) => h("span", { class: "badge nodot" }, r.direction === "in" ? "In" : "Out") },
-      { label: "Caller / DID", render: (r) => (r.caller || r.called ? h("span", { class: "mono" }, `${dlPlus(r.caller) || "—"} → ${dlPlus(r.called) || "—"}`) : dlMuted("—")) },
+      { label: "Caller / DID", render: (r) => (r.caller || r.called ? h("span", { class: "mono" }, `${phoneNum(r.caller) || "—"} → ${phoneNum(r.called) || "—"}`) : dlMuted("—")) },
       { label: "Talk", num: true, render: (r) => fmtDur(r.duration) }, { label: "Status", render: (r) => dlBadge(r.status) },
       { label: "Billed", render: (r) => (Number(r.included_min) > 0 && !Number(r.billed) ? h("span", { class: "badge info" }, "Included") : fmtMoney(r.billed, 4)) },
     ], ov.recent, { plain: true, emptyTitle: "No AI calls yet", emptyText: "", onRow: (r) => dlAiCallView(dlStaff(), r.id).catch(() => {}) }));

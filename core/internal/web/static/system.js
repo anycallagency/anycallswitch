@@ -157,7 +157,7 @@ async function sysTicketDetail(root, id) {
       h("span", { class: "muted" }, sysTime(c.start)), " ", statusBadge(c.disposition), c.sip_code ? h("span", { class: "bad" }, ` ${c.sip_code}`) : null,
       c.carrier ? h("span", { class: "muted" }, " " + c.carrier) : null, " ", c.billsec ? fmtDur(c.billsec) : h("span", { class: "muted" }, "0s"));
     const samples = sysTableCard("Sample numbers — with live call records", t.timezone ? `Reported times in the customer's zone (${t.timezone}) are shown in yours.` : "Pulled from the switch, scoped to this customer.", [
-      { key: "number", label: "Number", plain: true, render: (s) => h("span", { class: "mono sys-num-cell" }, icon("l-phone"), s.number) },
+      { key: "number", label: "Number", plain: true, render: (s) => h("span", { class: "mono sys-num-cell" }, icon("l-phone"), phoneNum(s.number)) },
       { key: "at", label: "Reported time", render: (s) => (s.at ? sysTime(s.at) : sysDash()) },
       { key: "calls", label: "Call records", cls: "wrap", render: (s) => (s.calls.length ? h("div", { class: "sys-calls" }, s.calls.slice(0, 3).map(callLine))
         : h("span", { class: "muted" }, "no matching call for this customer")) },
@@ -1068,8 +1068,8 @@ async function pageRecordings(root) {
     columns: [
       { key: "time", label: "Time", render: (r) => sysTime(r.created_at) },
       { key: "customer", label: "Customer", render: (r) => h("div", {}, r.customer || "—", r.sip ? h("small", { class: "muted sys-block" }, r.sip) : null) },
-      { key: "from", label: "From", render: (r) => h("span", { class: "mono" }, r.src) },
-      { key: "to", label: "To", render: (r) => h("span", { class: "mono" }, r.dst) },
+      { key: "from", label: "From", render: (r) => h("span", { class: "mono" }, noPlus(r.src)) },
+      { key: "to", label: "To", render: (r) => h("span", { class: "mono" }, noPlus(r.dst)) },
       { key: "length", label: "Length", num: true, render: (r) => (r.checked ? fmtDur(r.billsec) : h("span", { class: "muted" }, "in call")) },
       { key: "size", label: "Size", num: true, render: (r) => (r.bytes ? sysBytes(r.bytes) : "—") },
     ],
@@ -1077,7 +1077,7 @@ async function pageRecordings(root) {
       { label: "Play", icon: "l-call", run: (row, e) => sysPlay(e.currentTarget, row) },
       { label: "Download", icon: "l-download", run: () => { const a = h("a", { href: `/api/recordings/${r.id}/audio?download=1`, download: "" }); document.body.append(a); a.click(); a.remove(); } },
       edit ? { label: "Delete", icon: "l-trash", tone: "crit", run: busy(async () => {
-        if (!await confirmBox("Delete this recording?", "This cannot be undone.", "Delete", true, { impact: [`${r.src} → ${r.dst} at ${sysTime(r.created_at)}`, "The sound file is removed from the disk"] })) return;
+        if (!await confirmBox("Delete this recording?", "This cannot be undone.", "Delete", true, { impact: [`${noPlus(r.src)} → ${noPlus(r.dst)} at ${sysTime(r.created_at)}`, "The sound file is removed from the disk"] })) return;
         await run(() => api("DELETE", "recordings/" + r.id), "Deleted."); load();
       }) } : null,
     ].filter(Boolean),

@@ -807,7 +807,7 @@ async function subList(el, cfg) {
 // ------------------------------------------------------------------ dashboard (Any Call "Network Operations")
 const kgrid = (...tiles) => h("div", { class: "kgrid" }, tiles.filter(Boolean));
 const cardHead = (title, right, sub) => h("div", { class: "card-head" }, h("div", {}, h("h2", {}, title), sub ? h("div", { class: "sub" }, sub) : null), h("div", { class: "spacer" }), right || null);
-const mono = (v) => h("span", { class: "mono" }, v);
+const mono = (v) => h("span", { class: "mono" }, noPlus(v));
 const signed = (v, d = 2) => h("span", { class: "num " + (Number(v) < 0 ? "bad" : Number(v) > 0 ? "good" : "") }, fmtMoney(v, d));
 
 async function pageDashboard(root) {
@@ -1088,7 +1088,7 @@ async function pageLive(root) {
     const caret = typing ? document.activeElement.selectionStart : null;
     body.replaceChildren(table([
       { label: "Caller", render: (r) => mono(r.src) },
-      { label: "Destination", render: (r) => h("b", { class: "mono" }, r.dst) },
+      { label: "Destination", render: (r) => h("b", { class: "mono" }, noPlus(r.dst)) },
       { label: "State", render: (r) => (r.carrier || hidePrices() ? h("span", { class: "badge ok" }, "On trunk") : h("span", { class: "badge warn" }, "Routing")) },
       { label: "Customer", render: (r) => h("a", { href: `#/customers?id=${r.customer_id}` }, r.customer) },
       { label: "SIP account", render: (r) => mono(r.sip_account) },
@@ -1173,7 +1173,7 @@ const customerFields = (lk, isNew) => [
   { name: "vat_number", label: "VAT or tax number" },
   { name: "telegram_chat_id", label: "Telegram chat ID", help: "Low-balance alerts also go here." },
   { name: "telegram", label: "Telegram", placeholder: "@username", help: "How to reach the customer on Telegram." },
-  { name: "whatsapp", label: "WhatsApp", placeholder: "+1 555 000 0000" },
+  { name: "whatsapp", label: "WhatsApp", placeholder: "1 555 000 0000" },
   { type: "heading", label: "Billing" },
   { name: "billing", label: "Account type", type: "select", options: [["prepaid", "Prepaid (pays first)"], ["postpaid", "Postpaid (credit limit)"]] },
   { name: "rate_plan_id", label: "Rate plan", type: "select", int: true, options: opts(lk.rate_plans, "No plan (cannot call)"), help: isNew ? "A plan with starting credit adds it now." : null },
@@ -1449,7 +1449,7 @@ async function custLive(el, c) {
     if (!el.isConnected) return;
     const rows = (await GET("calls/live")).rows.filter((r) => r.customer_id === c.id);
     body.replaceChildren(table([
-      { label: "Caller", render: (r) => mono(r.src) }, { label: "Destination", render: (r) => h("b", { class: "mono" }, r.dst) },
+      { label: "Caller", render: (r) => mono(r.src) }, { label: "Destination", render: (r) => h("b", { class: "mono" }, noPlus(r.dst)) },
       { label: "SIP account", render: (r) => mono(r.sip_account) },
       hidePrices() ? null : { label: "Trunk", render: (r) => r.carrier || h("span", { class: "muted" }, "choosing…") },
       { label: "Rate /min", num: true, render: (r) => fmtRate(r.sell_rate) },
@@ -1650,7 +1650,7 @@ async function moneyTab(el, cust, reload) {
       { label: "Amount", num: true, render: (r) => h("span", { class: Number(r.amount) < 0 ? "bad" : "good" }, fmtMoney(r.amount, 4)) },
       { label: "Balance after", num: true, render: (r) => fmtMoney(r.balance_after, 4) },
       { label: "Paid", render: (r) => (r.paid ? "" : statusBadge("unpaid", "Not paid")) },
-      { label: "Note", render: (r) => r.note },
+      { label: "Note", render: (r) => noPlus(r.note) },
       { label: "By", render: (r) => r.created_by },
     ], res.rows, { emptyTitle: "No payments yet." }));
     const c = await GET(`customers/${cust.id}`);
@@ -1719,7 +1719,7 @@ const sipColumns = (inCustomer) => [
   inCustomer ? null : { label: "Customer", render: (r) => nameIn(state.lk.customers, r.customer_id) },
   { label: "Sign-in", render: (r) => (r.auth_type === "ip" ? `IP ${r.ip_allow}` : "Password") },
   { label: "Short no.", render: (r) => r.alias, cls: "mono" },
-  { label: "Caller ID", render: (r) => r.callerid, cls: "mono" },
+  { label: "Caller ID", render: (r) => noPlus(r.callerid), cls: "mono" },
   { label: "Calls at once", num: true, render: (r) => (r.max_channels || "∞") },
   { label: "Status", render: (r) => statusBadge(r.status) },
 ].filter(Boolean);
@@ -1924,7 +1924,7 @@ async function pageCarriers(root) {
           st === "ok" && d.rtt_ms ? h("span", { class: "faint small mono" }, `${Math.round(d.rtt_ms)} ms`) : null);
       } },
       { label: "Prefix in/out", key: "tech_prefix", render: (r) => {
-        const parts = [r.strip_digits ? `−${r.strip_digits}` : "", r.tech_prefix ? `+${r.tech_prefix}` : ""].filter(Boolean);
+        const parts = [r.strip_digits ? `strip ${r.strip_digits}` : "", r.tech_prefix ? `add ${r.tech_prefix}` : ""].filter(Boolean);
         return parts.length ? mono(parts.join(" ")) : h("span", { class: "faint" }, "—");
       } },
       { label: "Concurrent", key: "max_channels", num: true, render: (r) => (r.max_channels ? fmtInt(r.max_channels) : "Unlimited") },
@@ -2444,7 +2444,7 @@ async function pageInvoices(root) {
       { label: "After", num: true, render: (r) => fmtMoney(r.balance_after, 4) },
       { label: "Invoice", render: (r) => (r.invoice_no ? mono(r.invoice_no) : h("span", { class: "muted" }, "—")) },
       { label: "Paid", render: (r) => (r.paid ? statusBadge("paid", "Paid") : statusBadge("unpaid", "Not paid")) },
-      { label: "Description", render: (r) => h("span", { class: "muted" }, r.note || "—") },
+      { label: "Description", render: (r) => h("span", { class: "muted" }, noPlus(r.note) || "—") },
       { label: "By", render: (r) => h("span", { class: "muted" }, r.created_by), hideBelow: "lg" },
     ], rows, { onRow: (r) => openInvoice(r.id, load), emptyTitle: "No ledger movements in this window.", card: true,
       toolbar: { filters: [h("label", { class: "tsearch" }, icon("l-search"), q), from, to, cust, paid], chips, onChips, filterLabel: "Type", onRefresh: () => load(), onExport: exportCsv },
@@ -2511,7 +2511,7 @@ async function pageRefill(root) {
       tab === "refills" ? { label: "Invoice", render: (r) => (r.invoice_no ? mono(r.invoice_no) : h("span", { class: "muted" }, "—")) } : null,
       { label: "Decided by", render: (r) => h("span", { class: "muted" }, r.created_by) },
       { label: "Status", render: (r) => (r.paid ? statusBadge("paid", tab === "refills" ? "Applied" : "Charged") : statusBadge("unpaid", "Not paid")) },
-      { label: "Note", render: (r) => h("span", { class: "muted" }, r.note || "—") },
+      { label: "Note", render: (r) => h("span", { class: "muted" }, noPlus(r.note) || "—") },
     ].filter(Boolean), rows, { onRow: (r) => openInvoice(r.id, load), card: true, toolbar: { chips, onChips, chipsAll: all.length }, footNote: "last 90 days",
       emptyTitle: tab === "refills" ? "No refills in the last 90 days." : "No recurring charges in the last 90 days.",
       emptyText: tab === "refills" ? "Record a refill when money arrives by bank transfer, cash or any route the gateways do not cover." : "Monthly number rentals and subscriptions appear here." }));
@@ -2685,8 +2685,8 @@ async function pageCdrs(root) {
     { key: "started_at", label: "Start", plain: true, render: (r) => fmtTime(r.started_at) },
     { key: "direction", label: "Dir", render: (r) => h("span", { class: "badge " + (r.direction === "in" ? "info" : "nodot") }, r.direction === "in" ? "In" : "Out") },
     { key: "customer", label: "Customer", render: (r) => r.customer },
-    { key: "src", label: "From", render: (r) => r.src, cls: "mono" },
-    { key: "dst", label: "To", render: (r) => r.dst, cls: "mono" },
+    { key: "src", label: "From", render: (r) => noPlus(r.src), cls: "mono" },
+    { key: "dst", label: "To", render: (r) => noPlus(r.dst), cls: "mono" },
     { key: "destination", label: "Destination", render: (r) => r.destination },
     money ? { key: "carrier", label: "Carrier", hideBelow: "lg", render: (r) => (r.carrier || "") + (r.attempts > 1 ? ` (${r.attempts} tries)` : "") } : null,
     { key: "disposition", label: "Result", render: (r) => statusBadge(r.disposition) },
@@ -2732,7 +2732,7 @@ async function diagnose(r) {
     h("dl", { class: "facts" },
       h("dt", {}, "Started"), h("dd", {}, fmtTime(r.started_at)),
       h("dt", {}, "Customer"), h("dd", {}, `${r.customer} on ${r.sip_account}`),
-      h("dt", {}, "From"), h("dd", { class: "mono" }, r.src),
+      h("dt", {}, "From"), h("dd", { class: "mono" }, noPlus(r.src)),
       h("dt", {}, "To"), h("dd", { class: "mono" }, `${d.dst} (${d.destination || "no name"}, prefix ${d.prefix || "none"})`),
       h("dt", {}, "Rate plan"), h("dd", {}, d.plan || "—"),
       h("dt", {}, "Price"), h("dd", {}, `${fmtRate(d.sell_rate)} a minute`),
@@ -2964,7 +2964,7 @@ async function portalSettingsTab(el) {
       { label: "Customer", render: (r) => h("a", { href: "#/customers/" + r.customer_id }, r.customer) },
       { label: "From", render: (r) => r.from || "—" },
       { label: "To", render: (r) => r.to },
-      { label: "Note", render: (r) => r.note || "—" },
+      { label: "Note", render: (r) => noPlus(r.note) || "—" },
       { label: "", render: (r) => can("customers", "edit") ? h("div", { class: "toolbar end" },
         h("button", { class: "btn small primary", onclick: decide(r, true) }, "Approve"),
         h("button", { class: "btn small", onclick: decide(r, false) }, "Decline")) : null },
@@ -3100,7 +3100,7 @@ async function pageSettings(root) {
       el.replaceChildren(table([
         { label: "When", render: (r) => fmtTime(r.created_at) },
         { label: "By", render: (r) => r.channel },
-        { label: "To", render: (r) => r.recipient, cls: "mono" },
+        { label: "To", render: (r) => noPlus(r.recipient), cls: "mono" },
         { label: "Subject", render: (r) => r.subject },
         { label: "Result", render: (r) => [statusBadge(r.status), r.error ? h("div", { class: "muted small" }, r.error) : null] },
       ], rows, { card: true, emptyTitle: "Nothing sent yet." }));

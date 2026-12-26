@@ -85,7 +85,7 @@ func Queue(ctx context.Context, db *sql.DB, m Outgoing) (Queued, error) {
 		return Queued{}, UserError(fmt.Sprintf("You reached today's limit of %d texts. It resets at midnight UTC.", lim.DailyLimit))
 	}
 	if OptedOut(ctx, db, num) {
-		return Queued{}, UserError(fmt.Sprintf("+%s asked not to get messages (replied STOP).", num))
+		return Queued{}, UserError(fmt.Sprintf("%s asked not to get messages (replied STOP).", num))
 	}
 	sender := strings.TrimSpace(m.Sender)
 	if sender != "" && !reSender.MatchString(sender) {
@@ -99,7 +99,7 @@ func Queue(ctx context.Context, db *sql.DB, m Outgoing) (Queued, error) {
 	if m.CustomerID > 0 {
 		p, _, ok := Price(ctx, db, num)
 		if !ok {
-			return Queued{}, UserError(fmt.Sprintf("There is no SMS price for +%s yet. Ask support to add this country.", num))
+			return Queued{}, UserError(fmt.Sprintf("There is no SMS price for %s yet. Ask support to add this country.", num))
 		}
 		price = p * money.Micro(parts)
 	}
@@ -123,7 +123,7 @@ func Queue(ctx context.Context, db *sql.DB, m Outgoing) (Queued, error) {
 	}
 	id, _ := res.LastInsertId()
 	if price > 0 {
-		if _, err := charge(ctx, tx, m.CustomerID, price, "sms", fmt.Sprintf("SMS #%d to +%s, %d part(s)", id, num, parts), m.By); err != nil {
+		if _, err := charge(ctx, tx, m.CustomerID, price, "sms", fmt.Sprintf("SMS #%d to %s, %d part(s)", id, num, parts), m.By); err != nil {
 			return Queued{}, err
 		}
 	}

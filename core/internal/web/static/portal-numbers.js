@@ -5,7 +5,6 @@ const PN_TYPES = { local: "Local / DID", tollfree: "Toll-Free", mobile: "Mobile"
 const PN_STATUS = { active: ["ok", "ACTIVE"], reserved: ["warn", "RESERVED"], suspended: ["err", "PAUSED"], blocked: ["err", "BLOCKED"], available: ["info", "AVAILABLE"] };
 const PN_KYC = { approved: ["ok", "APPROVED"], submitted: ["info", "UNDER REVIEW"], rejected: ["err", "REJECTED"], none: ["", "NOT SENT"] };
 const pnBadge = ([tone, label], title) => h("span", { class: "badge nodot " + (tone || ""), title: title || null }, label);
-const pnPlus = (n) => "+" + String(n || "").replace(/^\+/, "");
 const pnDash = () => h("span", { class: "faint" }, "—");
 const pnCtx = (ctx) => ctx || { title() {}, sub() {}, actions() {}, badge() {} };
 function pnCard(title, sub, right, ...body) {
@@ -61,7 +60,7 @@ function pnListView(root, o) {
   root.replaceChildren(...[tiles, host].filter(Boolean));
   return { load };
 }
-const pnDest = (r) => (r.dest_type === "sip" ? `SIP user ${r.sip_account}` : r.dest_type === "ip" ? `IP ${r.forward_ip}` : r.dest_type === "forward" ? `Phone ${pnPlus(r.forward_to)}` : null);
+const pnDest = (r) => (r.dest_type === "sip" ? `SIP user ${r.sip_account}` : r.dest_type === "ip" ? `IP ${r.forward_ip}` : r.dest_type === "forward" ? `Phone ${phoneNum(r.forward_to)}` : null);
 
 // ------------------------------------------------------------------ My Numbers
 
@@ -75,11 +74,11 @@ async function portalNumbersPage(root, ctx) {
   ctx.sub("The numbers you hold, where their calls go and what they cost each month.");
   ctx.actions(h("a", { class: "btn primary", href: "#/buy-number" }, icon("plus"), "Buy a number"));
   const cols = [
-    { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, pnPlus(r.number)) },
+    { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, phoneNum(r.number)) },
     { label: "Type", key: "number_type", hideBelow: "xxl", render: (r) => h("span", { class: "mono" }, String(r.number_type || "").toUpperCase()) },
     { label: "Status", key: "status", render: (r) => pnBadge(PN_STATUS[r.status] || ["", r.status]) },
     { label: "Calls go to", key: "dest", render: (r) => pnDest(r) || h("span", { class: "bad" }, "Not set: calls are refused") },
-    { label: "Failover", key: "failover_to", hideBelow: "xxl", render: (r) => (r.failover_to ? h("span", { class: "mono" }, pnPlus(r.failover_to)) : pnDash()) },
+    { label: "Failover", key: "failover_to", hideBelow: "xxl", render: (r) => (r.failover_to ? h("span", { class: "mono" }, phoneNum(r.failover_to)) : pnDash()) },
     { label: "Texting", key: "sms_enabled", render: (r) => (r.sms_enabled ? pnBadge(["ok", "TEXTING"]) : h("span", { class: "muted" }, "Calls only")) },
     { label: "Monthly", key: "monthly_price", num: true, render: (r) => h("span", {}, fmtMoney(r.monthly_price), r.price_overridden ? [" ", pnBadge(["ok", "YOUR PRICE"], "A price agreed for your account")] : null) },
     { label: "Incoming / min", key: "minute_price", num: true, render: (r) => (Number(r.minute_price) ? fmtRate(r.minute_price) : "Free") },
@@ -90,7 +89,7 @@ async function portalNumbersPage(root, ctx) {
     const reserved = r.status === "reserved";
     const text = reserved ? "The number goes back. It was never activated, so what you paid for it goes back to your balance."
       : "You stop getting its calls and lose the number. Money already paid is not returned.";
-    if (!await confirmBox(`Give back ${pnPlus(r.number)}?`, text, "Give back", true, reserved ? { impact: ["Refunded to your balance"] } : { impact: ["This cannot be undone"], phrase: String(r.number) })) return;
+    if (!await confirmBox(`Give back ${phoneNum(r.number)}?`, text, "Give back", true, reserved ? { impact: ["Refunded to your balance"] } : { impact: ["This cannot be undone"], phrase: String(r.number) })) return;
     await run(() => papi("POST", `numbers/${r.id}/release`, {}), "Number given back."); reload();
   };
   let q = "", chip = 0;
@@ -176,7 +175,7 @@ function portalNumberHistory() {
     activate: "Activated", block: "Blocked", unblock: "Unblocked", refund: "Money back", reserve: "Reserved" };
   PGET("number-orders").then((res) => el.replaceWith(table([
     { label: "When", render: (r) => fmtTime(r.created_at) },
-    { label: "Number", render: (r) => h("span", { class: "mono" }, pnPlus(r.number)) },
+    { label: "Number", render: (r) => h("span", { class: "mono" }, phoneNum(r.number)) },
     { label: "What", render: (r) => LABEL[r.action] || r.action },
     { label: "Amount", num: true, render: (r) => (Number(r.amount) && r.action !== "suspend" ? fmtMoney(r.amount) : "") },
   ], res.rows.slice(0, 50), { emptyTitle: "Nothing yet." }))).catch((e) => { el.textContent = e.message; });
@@ -203,7 +202,7 @@ function setDestination(r, sips, reload) {
     f.inputs.failover_to.closest("label").hidden = t === "forward";
   };
   f.inputs.dest_type.addEventListener("change", sync); sync();
-  const close = drawer(`Forwarding ${pnPlus(r.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
+  const close = drawer(`Forwarding ${phoneNum(r.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
     const v = f.read();
     if (v.dest_type === "forward") v.failover_to = "";
     await run(() => papi("PATCH", `numbers/${r.id}`, v), "Saved."); close(); reload();
@@ -219,7 +218,7 @@ async function portalBuyNumberPage(root, ctx) {
   const buy = (r) => {
     const kycNum = !!r.kyc_required;
     const total = Number(r.setup_price) + Number(r.monthly_price);
-    const close = drawer(`Buy ${pnPlus(r.number)}`, h("div", { class: "grid" },
+    const close = drawer(`Buy ${phoneNum(r.number)}`, h("div", { class: "grid" },
       h("p", { class: "muted" }, kycNum
         ? "This is a KYC number: your payment is taken now and the number is reserved until our team verifies your identity (send it from My numbers)."
         : "The setup fee and the first month are charged now and the number works immediately."),
@@ -238,7 +237,7 @@ async function portalBuyNumberPage(root, ctx) {
     return close;
   };
   const cols = [
-    { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, pnPlus(r.number)) },
+    { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, phoneNum(r.number)) },
     { label: "Type", key: "number_type", render: (r) => h("span", { class: "mono" }, String(r.number_type || "").toUpperCase()) },
     { label: "Country", key: "country", render: (r) => r.country || pnDash() },
     { label: "Setup", key: "setup_price", num: true, render: (r) => h("span", {}, fmtMoney(r.setup_price), r.price_overridden ? [" ", pnBadge(["ok", "YOUR PRICE"], "A price agreed for your account")] : null) },

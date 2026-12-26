@@ -662,8 +662,8 @@ async function rtVersionRules(ver, reloadParent) {
 
 function rtRuleWhen(r) {
   const parts = [];
-  if (r.origin_cc) parts.push(`from +${r.origin_cc}`);
-  if (r.dest_cc) parts.push(`to +${r.dest_cc}`);
+  if (r.origin_cc) parts.push(`from ${r.origin_cc}`);
+  if (r.dest_cc) parts.push(`to ${r.dest_cc}`);
   if (r.dest_prefix) parts.push(`prefix ${r.dest_prefix}`);
   if (r.npa || r.nxx) parts.push(`NPA-NXX ${r.npa || "***"}-${r.nxx || "***"}`);
   if (r.jurisdiction && r.jurisdiction !== "any") parts.push(RT_JUR[r.jurisdiction]);
@@ -1743,14 +1743,14 @@ async function planJurisdictionTab(el, plan) {
   const stateOpts = [...known.entries()].map(([k, n]) => [k, `${k} ${n}`]);
   const rules = h("div");
   el.replaceChildren(
-    h("p", { class: "muted intro" }, "Allow or block North American (+1) numbers by the state or province of the called exchange, as the LERG gives it. To block other countries, use Security → Calling number blocklist."),
-    Number(o.lerg_exchanges) ? null : h("div", { class: "banner warn" }, "No LERG is loaded, so every +1 number counts as unknown. ", h("a", { href: "#/import-lerg" }, "Import the LERG")),
+    h("p", { class: "muted intro" }, "Allow or block North American numbers by the state or province of the called exchange, as the LERG gives it. To block other countries, use Security → Calling number blocklist."),
+    Number(o.lerg_exchanges) ? null : h("div", { class: "banner warn" }, "No LERG is loaded, so every US and Canada number counts as unknown. ", h("a", { href: "#/import-lerg" }, "Import the LERG")),
     h("div", { class: "card srows" },
       planRow("Jurisdiction rules", "When off, calls are not checked by state.", planSelect("Jurisdiction rules", [["0", "Off"], ["1", "On"]], String(Number(p.geo_enabled) ? 1 : 0),
         busy(async (v) => { await planSaveRow(plan.id, { geo_enabled: v === "1" }); }), !ed)),
       planRow("States with no rule", null, planSelect("Default action", [["allow", "Allow"], ["block", "Block"]], p.geo_default,
         busy(async (v) => { await planSaveRow(plan.id, { geo_default: v }); }), !ed)),
-      planRow("Exchange not in the LERG", "A +1 number whose state cannot be found.", planSelect("Unknown action", [["allow", "Allow"], ["block", "Block"]], p.geo_unknown,
+      planRow("Exchange not in the LERG", "A US or Canada number whose state cannot be found.", planSelect("Unknown action", [["allow", "Allow"], ["block", "Block"]], p.geo_unknown,
         busy(async (v) => { await planSaveRow(plan.id, { geo_unknown: v }); }), !ed))),
     h("h3", { class: "fsec", style: "margin-top:18px" }, h("span", {}, "State rules"), h("i")),
     rules);

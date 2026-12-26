@@ -3,7 +3,7 @@
 "use strict";
 
 // ------------------------------------------------------------------ small shared pieces
-const stirMono = (t) => h("span", { class: "mono" }, t || "—");
+const stirMono = (t) => h("span", { class: "mono" }, noPlus(t) || "—");
 const stirShort = (fp) => (fp ? fp.slice(0, 8) + "…" + fp.slice(-8) : "—");
 const stirAttest = (a) => a ? h("span", { class: "st-att st-att-" + a }, a) : h("span", { class: "muted" }, "—");
 const stirMuted = (t) => h("span", { class: "muted" }, t);
@@ -89,7 +89,7 @@ async function pageStirOverview(root) {
     h("div", { class: "card-head" }, h("h2", {}, title), h("span", { class: "spacer" }), h("span", { class: "badge st-state " + stirStateTone(st) }, st)),
     h("div", { class: "card-body" }, h("p", { class: "muted st-note" }, note), chain, foot ? h("p", { class: "mono st-foot" }, foot) : null));
   const outbound = path("Outbound signing", d.state, outNote, stirChain(d.checks.map((c) => ({ ...c, detail: c.ok ? "OK" : "NO" }))),
-    `unknown numbers sign at ${d.unknown_attest} · ${d.us_only ? "+1 calls only" : "all destinations"}`);
+    `unknown numbers sign at ${d.unknown_attest} · ${d.us_only ? "US and Canada calls only" : "all destinations"}`);
   const inbound = path("Inbound verification", "OFF — NOT BUILT", "Calls arriving from carriers are not checked against their Identity header. Paste a header on Identity Verification to check one by hand.",
     stirChain([{ name: "Inbound verification on calls", ok: false, note: "Not built in this version.", detail: "OFF" },
       { name: "Manual verification tool", ok: true, note: "Identity Verification checks a pasted header with a held or pasted certificate.", detail: `${fmtInt((d.inbound || {}).tool_24h || 0)} in 24h` }]),
@@ -112,7 +112,7 @@ async function pageStirOverview(root) {
   const profCard = stirCard("Signing profile", stirRows([
     ["Sign outbound calls", d.enabled ? "on" : "off", stirPill(d.enabled)],
     ["Numbers not registered", `attestation ${d.unknown_attest}`, stirPill(true)],
-    ["North American calls only", d.us_only ? "+1 only" : "all", stirPill(d.us_only, "Enforced", "Off")],
+    ["North American calls only", d.us_only ? "US and Canada" : "all", stirPill(d.us_only, "Enforced", "Off")],
     ["Per-number attestation", `${fmtInt(d.tn_count)} rows`, stirPill(d.tn_count > 0, "Enforced", "Empty", d.tn_count ? "ok" : "")],
     ["Certificate overrides", `${fmtInt(d.tn_overrides)} pinned`, stirPill(true, "Enforced")],
     ["Expiry alerts", d.alert_email || "not set", stirPill(!!d.alert_email, "On", "Off")],
@@ -122,7 +122,7 @@ async function pageStirOverview(root) {
     { name: "enabled", label: "Sign outbound calls", type: "bool", options: [["1", "On"], ["0", "Off"]], help: "Off stops all signing at once, whatever the trunks say." },
     { name: "unknown_attest", label: "Numbers not registered to the caller", type: "select", options: [["B", "B — Partial (customer known)"], ["C", "C — Gateway"]],
       help: "Numbers on Signing TNs that belong to the calling customer sign at their own level (usually A)." },
-    { name: "us_only", label: "Sign only North American calls (+1)", type: "bool", help: "STIR/SHAKEN is a US and Canada framework; other carriers ignore the header." },
+    { name: "us_only", label: "Sign only North American calls", type: "bool", help: "STIR/SHAKEN is a US and Canada framework; other carriers ignore the header." },
     { name: "alert_email", label: "Expiry alerts to", type: "email", placeholder: "noc@example.com", help: "Warnings at 30, 14, 7, 3 and 1 days before the certificate expires." },
   ], { enabled: d.enabled ? "1" : "0", unknown_attest: d.unknown_attest, us_only: d.us_only ? "1" : "0", alert_email: d.alert_email });
   const saveSettings = editable ? h("div", { class: "toolbar end" }, h("button", { class: "btn primary", type: "button", onclick: busy(async () => {
@@ -386,8 +386,8 @@ async function pageStirIdentity(root) {
   stirHead("Identity Test", "Signs a PASSporT with the live key and certificate exactly as a call would, then checks it. Nothing is dialled and nothing is logged.",
     statusBadge("info", "Probe — not logged"), null);
   const f = form([
-    { name: "orig", label: "Origination TN", placeholder: "+12025550100", required: true, help: "The caller ID the call would carry." },
-    { name: "dest", label: "Destination TN", placeholder: "+13105550123", required: true },
+    { name: "orig", label: "Origination TN", placeholder: "12025550100", required: true, help: "The caller ID the call would carry." },
+    { name: "dest", label: "Destination TN", placeholder: "13105550123", required: true },
     { name: "attest", label: "Attestation", type: "select", options: [["A", "A — Full"], ["B", "B — Partial"], ["C", "C — Gateway"]], help: "The level the PASSporT claims." },
   ], { attest: "A" });
   const out = h("div", { class: "card-body" }, stateEmpty("No test run yet", "Run a test to see the signed Identity header, its claims and every check."));
@@ -465,7 +465,7 @@ async function pageStirTn(root) {
     const certOpts = [...(r ? [["keep", "Leave unchanged"]] : []), ["", "Inherit the signing profile (recommended)"], ...certs.map((c) => [String(c.id), `Override: ${c.name}`])];
     const f = form([
       { type: "heading", label: "Number" },
-      { name: "tn", label: "Telephone number (caller ID)", required: true, placeholder: "12025550100", help: "E.164 digits, 8 to 15. +1 numbers may be entered with 10 digits." },
+      { name: "tn", label: "Telephone number (caller ID)", required: true, placeholder: "12025550100", help: "E.164 digits, 8 to 15. US and Canada numbers may be entered with 10 digits." },
       { name: "customer_id", label: "Belongs to", type: "select", search: true, options: [["", "This switch (no customer)"], ...customers.map((c) => [String(c.id), c.name])], help: "Calls from this customer with this caller ID sign at the level below. Anyone else using it gets the unknown-number level." },
       { name: "attest", label: "Attestation level", type: "select", required: true, options: [["", "Choose a level"], ...ATT], help: "What the signature claims about this caller. A (Full): you originate the call and have verified the caller may use this number. B (Partial): you originate it but cannot verify the number is theirs. C (Gateway): the call entered your network from elsewhere; no claim is made. Most carriers expect A for numbers you own." },
       { type: "heading", label: "Certificate" },
@@ -488,7 +488,7 @@ async function pageStirTn(root) {
     await run(() => api("PUT", `stir/tns/${r.id}`, { tn: r.tn, attest: r.attest, customer_id: r.customer_id, note: r.note, cert_id: 0 }), "Override cleared."); load();
   };
   const del = async (r, load) => {
-    if (!await confirmBox(`Delete ${r.tn}?`, "Per-number attestation removed. The number is still signed — at the unknown-number level.", "Delete", true, { impact: [`+${r.tn} leaves the table.`, "Calls from it sign at the unknown-number level."] })) return;
+    if (!await confirmBox(`Delete ${r.tn}?`, "Per-number attestation removed. The number is still signed — at the unknown-number level.", "Delete", true, { impact: [`${r.tn} leaves the table.`, "Calls from it sign at the unknown-number level."] })) return;
     await run(() => api("DELETE", `stir/tns/${r.id}`), "Number deleted."); load();
   };
   const importCSV = async (load) => {
@@ -528,7 +528,7 @@ async function pageStirTn(root) {
       { label: "Attestation B/C", value: fmtInt(res.counts.B + res.counts.C), caption: "partial or gateway" },
       { label: "Broken overrides", value: fmtInt(res.counts.broken), tone: res.counts.broken ? "crit" : "", caption: "pinned to a retired or unpaired certificate" }],
     columns: [
-      { label: "Telephone number", key: "tn", render: (r) => "+" + r.tn },
+      { label: "Telephone number", key: "tn", render: (r) => r.tn },
       { label: "Customer", key: "customer", render: (r) => r.customer || stirMuted("This switch") },
       { label: "Attestation", key: "attest", render: (r) => stirAttest(r.attest) },
       { label: "Certificate", key: "override", render: certCell },
@@ -770,7 +770,7 @@ async function pageAbuseReports(root) {
       { label: "Reference", key: "ref", render: (r) => r.evidence ? h("span", {}, r.ref, " ", h("span", { class: "badge st-file", title: "Evidence attached" }, "file")) : r.ref },
       { label: "Received", key: "created_at", render: (r) => fmtTime(r.created_at) },
       { label: "Category", key: "category", cls: "wrap", render: (r) => h("div", {}, h("b", {}, ABUSE_CAT[r.category] || r.category), h("small", { class: "muted st-block st-clip" }, r.details)) },
-      { label: "Caller ID → called", key: "number", render: (r) => h("span", { class: "mono" }, r.number, r.called_number ? ` → ${r.called_number}` : "") },
+      { label: "Caller ID → called", key: "number", render: (r) => h("span", { class: "mono" }, phoneNum(r.number), r.called_number ? ` → ${phoneNum(r.called_number)}` : "") },
       { label: "Reporter", key: "email", render: (r) => r.name || r.email ? h("div", {}, r.name || "", r.email ? h("small", { class: "muted st-block" }, r.email) : null) : stirMuted("Anonymous") },
       { label: "Customer", key: "customer", render: (r) => r.customer || stirMuted("—") },
       { label: "Status", key: "status", render: (r) => abuseBadge(r.status) },
@@ -851,7 +851,7 @@ async function abuseDetail(root, id) {
   const shell = detailShell({
     back: { href: "#/abuse-reports", label: "Back to abuse reports" },
     title: r.ref, status: abuseBadge(r.status), sub: `${ABUSE_CAT[r.category] || r.category} · received ${fmtTime(r.created_at)}`,
-    metas: [{ label: "Number", value: r.number }, r.called_number ? { label: "Called", value: r.called_number } : null,
+    metas: [{ label: "Number", value: phoneNum(r.number) }, r.called_number ? { label: "Called", value: phoneNum(r.called_number) } : null,
       { label: "Customer", value: r.customer || "not matched" }, { label: "From IP", value: r.ip || "—" }],
     actions: [r.email ? h("a", { class: "btn", href: `mailto:${r.email}?subject=${encodeURIComponent("Your report " + r.ref)}` }, "Reply by email") : null,
       r.customer_id ? h("a", { class: "btn", href: `#/customers?id=${r.customer_id}` }, icon("l-external"), "Open customer") : null].filter(Boolean),

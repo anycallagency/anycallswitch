@@ -355,7 +355,7 @@ func (a *API) smsOverview(w http.ResponseWriter, r *http.Request) {
 				if len(pre) > best && strings.HasPrefix(to, pre) {
 					best, name = len(pre), fmt.Sprint(p["country"])
 					if name == "" {
-						name = "+" + pre
+						name = pre
 					}
 				}
 			}
@@ -456,7 +456,7 @@ func (a *API) smsStaffSend(w http.ResponseWriter, r *http.Request) {
 		a.msgError(w, err)
 		return
 	}
-	a.audit(r, u, "sms test", "+"+q.To, "")
+	a.audit(r, u, "sms test", q.To, "")
 	ok(w, q)
 }
 

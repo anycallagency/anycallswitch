@@ -122,7 +122,7 @@ const SEC_LISTS = {
   "npanxx-block": {
     title: "NPA-NXX Blocklist", col: "npanxx", colLabel: "NPA-NXX", placeholder: "212555", groupsPath: "grp-npanxx-blocklist", exportName: "npanxx-blocklist",
     badges: [["warn", "Affects live call screening"]], help: "Exactly 6 digits: area code (NPA) and exchange (NXX).",
-    desc: "Blocks these NPA-NXX combinations. The number dialled is matched as country code + NPA-NXX, so 1 + 212555 catches every 1212555xxxx call.",
+    desc: "Blocks these NPA-NXX combinations. The number dialled is matched as country code then NPA-NXX, so 1 and 212555 catches every 1212555xxxx call.",
   },
 };
 
@@ -734,7 +734,7 @@ async function pageCdrFailed(root) {
       { key: "started_at", label: "Start", render: (r) => fmtTime(r.started_at) },
       { key: "sip_user", label: "SIP user", cls: "mono", render: (r) => r.sip_user || secDash() },
       { key: "clid", label: "Caller ID", cls: "mono", render: (r) => r.clid || secDash() },
-      { key: "dst", label: "Destination", cls: "mono", render: (r) => r.dst },
+      { key: "dst", label: "Destination", cls: "mono", render: (r) => noPlus(r.dst) },
       { key: "direction", label: "Direction", render: (r) => secDir(r.direction) },
       { key: "duration", label: "Duration", num: true, cls: "mono", render: (r) => fmtDur(r.duration) },
       money ? { key: "trunk", label: "Trunk", hideBelow: "lg", render: (r) => r.trunk ? r.trunk + (r.attempts > 1 ? ` (${r.attempts} tries)` : "") : secDash() } : null,
@@ -777,7 +777,7 @@ async function pageCdrBlocked(root) {
       { key: "started_at", label: "Start", render: (r) => fmtTime(r.started_at) },
       { key: "sip_user", label: "SIP user", cls: "mono", render: (r) => r.sip_user || secDash() },
       { key: "clid", label: "Caller ID", cls: "mono", render: (r) => r.clid || secDash() },
-      { key: "dst", label: "Destination", cls: "mono", render: (r) => r.dst },
+      { key: "dst", label: "Destination", cls: "mono", render: (r) => noPlus(r.dst) },
       { key: "direction", label: "Direction", render: (r) => secDir(r.direction) },
       { key: "plan", label: "Plan", render: (r) => r.plan_name || secDash() },
       { key: "blocked_by", label: "Blocked by", render: (r) => r.blocked_by ? h("span", { class: "badge err", title: r.reason }, SEC_BLOCKED_BY[r.blocked_by] || r.blocked_by) : secDash() },

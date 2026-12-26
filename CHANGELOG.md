@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Phone numbers and prefixes are shown without a leading "+" in the staff panel, customer portal and
+  reseller portal, and in messages and money notes. Typing or pasting a "+" still works.
 - A refused API key stays refused until Any Call accepts it again, even after a restart or a lost
   connection, and campaigns stop dialling and charging while the key is not active. A last good
   check dated in the future no longer stretches the 6-hour grace.

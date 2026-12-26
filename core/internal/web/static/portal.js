@@ -211,14 +211,14 @@ function portalSignIn(mode) {
         const need = f.contacts === "required", ask = f.contacts !== "off";
         const nm = keep(h("input", { type: "text", name: "name", autocomplete: "name", required: true, maxlength: 100 }), "name");
         const co = keep(h("input", { type: "text", name: "organization", autocomplete: "organization", maxlength: 160 }), "company");
-        const ph = keep(h("input", { type: "tel", name: "tel", autocomplete: "tel", maxlength: 40, placeholder: "+1 555 000 0000" }), "phone");
+        const ph = keep(h("input", { type: "tel", name: "tel", autocomplete: "tel", maxlength: 40, placeholder: "1 555 000 0000" }), "phone");
         const names = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
         const countries = SU_CODES.map((c) => [c, (names && names.of(c.toUpperCase())) || c.toUpperCase()]).sort((a, b) => a[1].localeCompare(b[1]));
         const ctry = h("select", { name: "country", autocomplete: "country-name" }, h("option", { value: "" }, "Choose a country"),
           ...countries.map(([, n]) => h("option", { value: n }, n)));
         ctry.value = SU.v.country || ""; ctry.addEventListener("change", () => { SU.v.country = ctry.value; });
         const tg = keep(h("input", { type: "text", name: "telegram", autocapitalize: "none", spellcheck: "false", maxlength: 65, placeholder: "@username", required: need }), "telegram");
-        const wa = keep(h("input", { type: "tel", name: "whatsapp", maxlength: 32, placeholder: "+1 555 000 0000", required: need }), "whatsapp");
+        const wa = keep(h("input", { type: "tel", name: "whatsapp", maxlength: 32, placeholder: "1 555 000 0000", required: need }), "whatsapp");
         const plans = f.plans || [];
         if (!plans.some((p) => String(p.id) === String(SU.v.plan))) SU.v.plan = plans[0] ? String(plans[0].id) : "";
         const planList = plans.length ? h("fieldset", { class: "su-plans" }, h("legend", {}, "Choose your plan"),
@@ -447,7 +447,7 @@ function failedCard(msg, retry) {
     retry ? h("p", {}, h("button", { class: "btn", onclick: retry }, "Try again")) : null);
 }
 const NA = (hint) => h("span", { class: "na", title: hint || "Not available" }, "Not available");
-const mono = (v) => h("span", { class: "mono" }, v);
+const mono = (v) => h("span", { class: "mono" }, noPlus(v));
 const dash = () => h("span", { class: "faint" }, "—");
 /* Any Call formats: money "24.94 USD" (code after the number), times "2026-12-25 20:53:19", durations mm:ss. */
 const CUR = () => (P.me && P.me.currency) || "USD";
@@ -701,7 +701,7 @@ async function sipUsersPage(root, ctx) {
         row("Registration", ip ? h("span", { class: "badge info" }, "Does not register") : NA("The switch does not report registration to the portal yet.")),
         ip && r.tech_prefix ? row("Dial first", h("span", { class: "mono" }, r.tech_prefix)) : null,
         r.alias ? row("Short number", h("span", { class: "mono" }, r.alias)) : null,
-        row("Caller ID", r.callerid ? h("span", { class: "mono" }, r.callerid) : null),
+        row("Caller ID", r.callerid ? h("span", { class: "mono" }, noPlus(r.callerid)) : null),
         row("Plan · concurrent", `${pol.plan || "No plan"} · ${unlimited(r.max_channels || pol.max_channels)}`),
         row("Status", h("span", { class: "badge " + (r.status === "active" ? "ok" : "nodot") }, r.status === "active" ? "Enabled" : "Disabled"))),
       h("p", { class: "muted small" }, "Keep the password private: anyone with it can call on your balance.")),
@@ -719,8 +719,8 @@ async function sipUsersPage(root, ctx) {
       { key: "mode", label: "IP mode", render: (r) => (r.auth_type === "ip" ? h("span", { class: "badge info" }, "Dedicated IP") : h("span", { class: "badge nodot" }, "Dynamic")) },
       { key: "address", label: "Address", render: (r) => (r.auth_type === "ip" ? (r.ip_allow ? mono(r.ip_allow) : h("span", { class: "badge err" }, "not set")) : h("span", { class: "faint" }, "learned at registration")) },
       { key: "reg", label: "Registration", render: (r) => (r.auth_type === "ip" ? h("span", { class: "badge info" }, "Does not register") : NA("The switch does not report registration to the portal yet.")) },
-      { key: "cid", label: "Caller ID", cls: "mono", render: (r) => r.callerid || "—" },
-      { key: "cname", label: "Caller name", render: (r) => r.callerid || dash() },
+      { key: "cid", label: "Caller ID", cls: "mono", render: (r) => noPlus(r.callerid) || "—" },
+      { key: "cname", label: "Caller name", render: (r) => noPlus(r.callerid) || dash() },
       { key: "conc", label: "Concurrent", num: true, render: (r) => unlimited(r.max_channels || pol.max_channels) },
       { key: "cps", label: "CPS", num: true, render: () => unlimited(pol.cps) },
     ], rows.filter(passes), {
@@ -889,7 +889,7 @@ async function balancePage(root, ctx) {
     h("div", { class: "card" }, cardHead("Account credits", h("small", { class: "faint" }, "Vouchers, bonuses, refunds and adjustments in your favour.")),
       cards(table([
         { label: "Date", cls: "mono", render: (r) => ts(r.occurred_at) },
-        { label: "Credit", render: (r) => [h("b", {}, r.label), r.description ? h("small", { class: "faint block" }, r.description) : null] },
+        { label: "Credit", render: (r) => [h("b", {}, r.label), r.description ? h("small", { class: "faint block" }, noPlus(r.description)) : null] },
         { label: "Amount", num: true, cls: "mono good", render: (r) => `+${usd(r.amount)}` },
         { label: "Before", num: true, cls: "mono muted", render: before },
         { label: "After", num: true, cls: "mono", render: after },
@@ -897,7 +897,7 @@ async function balancePage(root, ctx) {
     h("div", { class: "card" }, cardHead("Number charges", h("a", { href: "#/numbers" }, "My numbers")),
       cards(table([
         { label: "Month", cls: "mono", render: (r) => (/from (\d{4}-\d{2})/.exec(r.description || "") || [])[1] || ts(r.occurred_at).slice(0, 7) },
-        { label: "Number", cls: "mono", render: (r) => (/Number (\+?\d+)/.exec(r.description || "") || [])[1] || "—" },
+        { label: "Number", cls: "mono", render: (r) => (/Number \+?(\d+)/.exec(r.description || "") || [])[1] || "—" },
         { label: "Amount", num: true, cls: "mono", render: (r) => usd(Math.abs(Number(r.amount))) },
         { label: "Before", num: true, cls: "mono muted", render: before },
         { label: "After", num: true, cls: "mono", render: after },
@@ -929,7 +929,7 @@ async function walletPage(root, ctx) {
       { key: "before", label: "Before", num: true, cls: "mono muted", render: (r) => num(r.balance_before, 6) },
       { key: "after", label: "After", num: true, cls: "mono", render: (r) => num(r.balance_after, 6) },
       { key: "cur", label: "Cur", cls: "mono", render: (r) => r.currency },
-      { key: "desc", label: "Description", cls: "muted wrap", render: (r) => [r.description || "—", r.invoice_no ? h("small", { class: "mono faint" }, " · " + r.invoice_no) : null] },
+      { key: "desc", label: "Description", cls: "muted wrap", render: (r) => [noPlus(r.description) || "—", r.invoice_no ? h("small", { class: "mono faint" }, " · " + r.invoice_no) : null] },
     ], rows.slice(offset, offset + size), {
       card: true, columnsKey: "portal-wallet", onRow: (r) => (r.invoice_no ? show(r) : null),
       toolbar: {

@@ -11,7 +11,7 @@ const rClear = () => { R.timers.forEach(clearInterval); R.timers = []; };
 const rEvery = (ms, fn) => R.timers.push(setInterval(fn, ms));
 const rparam = (k) => new URLSearchParams(location.hash.split("?")[1] || "").get(k);
 const rpath = () => (location.hash.replace(/^#\/?/, "") || "dashboard").split("?")[0];
-const rMono = (v) => h("span", { class: "mono" }, v ?? "");
+const rMono = (v) => h("span", { class: "mono" }, noPlus(v) ?? "");
 const rDash = () => h("span", { class: "muted" }, "—");
 const rAgo = (t) => (t ? fmtAgo((Date.now() - new Date(t).getTime()) / 1000) + " ago" : "—");
 const rSigned = (v, d = 2) => h("span", { class: "num " + (Number(v) < 0 ? "bad" : Number(v) > 0 ? "good" : "") }, fmtMoney(v, d));
@@ -434,7 +434,7 @@ async function rRefill(root) {
       { label: "Type", render: (r) => h("span", { class: "badge " + (r.kind === "refill" ? "ok" : "warn") }, r.kind === "refill" ? "REFILL" : "TAKE BACK") },
       { label: "Amount", num: true, render: (r) => rSigned(r.amount) },
       { label: "Customer balance after", num: true, render: (r) => fmtMoney(r.customer_balance_after) },
-      { label: "Note", render: (r) => r.note },
+      { label: "Note", render: (r) => noPlus(r.note) },
     ], res.rows, { emptyTitle: "No refills yet.", emptyText: "Refill a customer to give them credit to call with." })));
   const pre = rparam("customer");
   if (pre && res.customers.some((c) => String(c.id) === pre)) open("refill", Number(pre));
@@ -463,7 +463,7 @@ async function rTransactions(root) {
       { label: "Amount", num: true, render: (r) => rSigned(r.amount) },
       { label: "Before", num: true, render: (r) => (r.before_balance === null ? "" : fmtMoney(r.before_balance)) },
       { label: "After", num: true, render: (r) => (r.after_balance === null ? "" : fmtMoney(r.after_balance)) },
-      { label: "Note", render: (r) => h("small", {}, r.note) },
+      { label: "Note", render: (r) => h("small", {}, noPlus(r.note)) },
     ], res.rows, { emptyTitle: "Nothing in this range.", emptyText: "Pick a wider date range or another tab." }));
   }
   await load();

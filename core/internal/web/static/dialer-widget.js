@@ -535,7 +535,7 @@ function dialerWidget(root, opts = {}) {
   const planNote = h("small", { class: "wd-cnote muted" });
   // caller ID card
   const cidIn = h("input", { type: "tel", class: "wd-cid mono", inputmode: "tel", autocomplete: "off", placeholder: "e.g. 12125550100", "aria-label": "Caller ID",
-    oninput: () => { cidIn.value = cidIn.value.replace(/[^0-9+]/g, ""); paintCid(); }, onkeydown: (e) => { if (e.key === "Enter") saveCid(); } });
+    oninput: () => { cidIn.value = cidIn.value.replace(/[^0-9]/g, ""); paintCid(); }, onkeydown: (e) => { if (e.key === "Enter") saveCid(); } });
   const cidSave = h("button", { type: "button", class: "btn xs", hidden: true, onclick: () => saveCid() }, "Save");
   const cidOk = h("span", { class: "wd-ok", hidden: true, title: "Saved" }, dlIcon("check"));
   const hide = h("input", { type: "checkbox", class: "wd-sw", "aria-label": "Hide caller ID", onchange: () => {
@@ -547,13 +547,13 @@ function dialerWidget(root, opts = {}) {
   const cidNote = h("small", { class: "wd-cnote muted" });
   // number, keypad, call controls
   const num = h("input", { class: "wd-num mono", inputmode: "tel", autocomplete: "off", placeholder: "Enter number", "aria-label": "Number to dial",
-    oninput: () => { num.value = num.value.replace(/[^0-9*#+]/g, ""); st.number = num.value; paint(); },
+    oninput: () => { num.value = num.value.replace(/[^0-9*#]/g, ""); st.number = num.value; paint(); },
     onkeydown: (e) => { if (e.key === "Enter") dial(); } });
   const typeHint = h("span", { class: "wd-type muted" }, "Type or paste");
   const back = h("button", { type: "button", class: "wd-bs", "aria-label": "Delete digit", hidden: true, onclick: () => { num.value = num.value.slice(0, -1); st.number = num.value; paint(); } }, dlIcon("back"));
   const dtmfLine = h("div", { class: "wd-dtmf mono" });
   const micBox = h("div", { class: "wd-mic banner", hidden: true });
-  const keys = h("div", { class: "wd-keys" }, [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["*", ""], ["0", "+"], ["#", ""]]
+  const keys = h("div", { class: "wd-keys" }, [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["*", ""], ["0", ""], ["#", ""]]
     .map(([k, sub]) => h("button", { type: "button", class: "wd-key", "aria-label": k, onclick: () => press(k) }, h("b", {}, k), h("small", {}, sub || " "))));
   const callBtn = h("button", { type: "button", class: "btn wd-call", onclick: () => dial() }, icon("l-call"), "Call");
   const endBtn = h("button", { type: "button", class: "btn wd-end", onclick: () => st.ua && st.ua.hangup() }, icon("l-call"), "End call");
@@ -627,13 +627,13 @@ function dialerWidget(root, opts = {}) {
     num.value += k; st.number = num.value; num.focus(); paint();
   }
   function dial() {
-    const target = (num.value || "").replace(/[^0-9*#+]/g, "");
+    const target = (num.value || "").replace(/[^0-9*#]/g, "");
     if (!target || st.reg !== "registered" || st.call !== "none") return;
     st.number = target;
     st.ua.dial(target).catch(() => {});
   }
   async function doTransfer() {
-    const t = xferIn.value.replace(/[^0-9*#+]/g, "");
+    const t = xferIn.value.replace(/[^0-9*#]/g, "");
     if (!t || !st.ua) { xferNote.textContent = "Enter a number or extension."; return; }
     xferGo.disabled = true; st.xfer = "Transferring…"; paint();
     const r = await st.ua.transfer(t);
@@ -896,7 +896,6 @@ const DL_LABEL = { noanswer: "No answer", optout: "Opted out (9)", dnc: "Do not 
   busy: "Busy", failed: "Failed", cancelled: "Cancelled", enabled: "Enabled", disabled: "Disabled", "in-progress": "In progress", initiated: "Starting",
   processing: "Processing", active: "Active", suspended: "Suspended" };
 const dlBadge = (st, title) => h("span", { class: "badge " + (DL_STATUS[st] ?? ""), title: title || null }, DL_LABEL[st] || st);
-const dlPlus = (n) => (n && /^\d+$/.test(n) ? "+" + n : n || "");
 const dlNoCost = (ctx) => ctx.portal || ctx.hideCost;
 const dlMuted = (t) => h("span", { class: "muted" }, t);
 const dlMin = (secs) => `${(Math.max(0, Number(secs) || 0) / 60).toFixed(1)}m`;
@@ -1032,7 +1031,7 @@ function dlLiveCalls(ctx) {
     body.replaceChildren(res.rows.length ? table([
       { label: "Agent", key: "agent" }, ctx.portal ? null : { label: "Customer", render: (r) => r.customer || "House" },
       { label: "Dir", render: (r) => h("span", { class: "badge nodot" }, r.direction === "in" ? "In" : "Out") },
-      { label: "Caller / DID", render: (r) => h("span", { class: "mono" }, `${dlPlus(r.caller) || "—"} → ${dlPlus(r.called) || "—"}`) },
+      { label: "Caller / DID", render: (r) => h("span", { class: "mono" }, `${phoneNum(r.caller) || "—"} → ${phoneNum(r.called) || "—"}`) },
       { label: "Started", render: (r) => fmtTime(r.started_at) }, { label: "Status", render: (r) => dlBadge(r.status) }].filter(Boolean), res.rows, { plain: true })
       : dlMuted("No AI call in progress."));
     return true;
@@ -1138,7 +1137,7 @@ async function dlAgentForm(ctx, row, reload, info) {
     { name: "transfer_number", label: "Transfer number (optional)", placeholder: "15551234567", help: "The agent passes the caller here when they ask for a person." },
     { type: "heading", label: "Limits" },
     { name: "max_seconds", label: "Max call length (seconds)", type: "number", help: acAgent ? "From 30 to 3600 at Any Call. The agent ends the call at this length." : "From 15 to 7200. The agent ends the call at this length." },
-    acAgent ? null : { name: "sip_uri", label: "AI SIP address", placeholder: "+15551234567", help: "The agent's phone number in ElevenLabs. Campaigns connect calls to it." },
+    acAgent ? null : { name: "sip_uri", label: "AI SIP address", placeholder: "15551234567", help: "The agent's phone number in ElevenLabs. Campaigns connect calls to it." },
     ctx.portal ? null : { type: "heading", label: "Billing" },
     ctx.portal ? null : { name: "sell_per_min", label: "Sell price / min ($)", type: "money", help: "Charged to the owner per started minute, unless an AI plan sets the price." },
     dlNoCost(ctx) ? null : { name: "cost_per_min", label: "Your cost / min ($)", type: "money", help: "Provider cost, for margin reports." },
@@ -1264,7 +1263,7 @@ function dlListView(ctx, list, reload) {
   dlList(el, ctx, {
     path: `contact-lists/${list.id}/contacts`, search: "Number or name", size: 100, fit: false, columnsKey: false, exportName: list.name,
     empty: ["No contacts yet", ctx.edit ? "Paste some above to fill this list." : ""],
-    columns: [{ label: "Number", key: "number", render: (r) => dlPlus(r.number) }, { label: "Name", key: "name" }, { label: "Other fields", key: "extra", cls: "wrap" }],
+    columns: [{ label: "Number", key: "number", render: (r) => phoneNum(r.number) }, { label: "Name", key: "name" }, { label: "Other fields", key: "extra", cls: "wrap" }],
   }).then((l) => { loadContacts = l; }).catch((e) => el.replaceChildren(h("div", { class: "empty" }, e.message)));
 }
 
@@ -1542,7 +1541,7 @@ async function dlCampaignView(ctx, id, reloadList, info) {
     right: () => [exportBtn("all", "Export all (CSV)"), exportBtn("answered", "Export answered"), exportBtn("failed", "Export failed")],
     empty: ["No calls here yet", ""],
     columns: [
-      { label: "Number", key: "number", render: (r) => dlPlus(r.number) },
+      { label: "Number", key: "number", render: (r) => phoneNum(r.number) },
       { label: "Name", key: "name" },
       { label: "Result", key: "status", render: (r) => h("div", {}, dlBadge(r.status), r.note ? h("div", { class: "muted small" }, r.note) : null) },
       { label: "Key", key: "dtmf", render: (r) => h("span", { class: "mono" }, r.dtmf || "") },
@@ -1574,11 +1573,11 @@ async function dlDncList(el, ctx) {
     empty: ["Nobody is on the list", ""],
     actions: ctx.edit ? (r, rl) => [{ label: "Remove", icon: "l-trash", tone: "crit", show: () => !(ctx.portal && !Number(r.customer_id)),
       run: async () => {
-        if (!await confirmBox("Remove from the do-not-call list?", `${dlPlus(r.number)} can be called by campaigns again.`, "Remove", true)) return;
+        if (!await confirmBox("Remove from the do-not-call list?", `${phoneNum(r.number)} can be called by campaigns again.`, "Remove", true)) return;
         await run(() => ctx.api("DELETE", `dnc/${encodeURIComponent(r.number)}?customer_id=${r.customer_id}`), "Removed.").catch(() => {}); rl();
       } }] : null,
     columns: [
-      { label: "Number", key: "number", render: (r) => dlPlus(r.number) },
+      { label: "Number", key: "number", render: (r) => phoneNum(r.number) },
       ctx.portal ? null : { label: "For", key: "for", render: (r) => (Number(r.customer_id) ? r.customer : dlMuted("Every customer")) },
       { label: "How", key: "source", render: (r) => ({ press9: "Pressed 9", manual: "Added by hand" }[r.source] || r.source) },
       { label: "Added", key: "added", render: (r) => fmtTime(r.created_at) },
@@ -1622,8 +1621,8 @@ async function dlAiCallsPage(root, ctx) {
       { label: "AI agent", key: "agent" },
       { label: "Campaign", key: "campaign", render: (r) => r.campaign || "" },
       { label: "Dir", key: "dir", render: (r) => h("span", { class: "badge nodot" }, r.direction === "in" ? "In" : "Out"), csv: (r) => r.direction },
-      { label: "DID / dialed", key: "called", render: (r) => dlPlus(r.called) },
-      { label: "Caller", key: "caller", render: (r) => dlPlus(r.caller) },
+      { label: "DID / dialed", key: "called", render: (r) => phoneNum(r.called) },
+      { label: "Caller", key: "caller", render: (r) => phoneNum(r.caller) },
       { label: "Talk", key: "talk", num: true, render: (r) => fmtDur(r.duration) },
       { label: "AI /min", key: "rate", num: true, render: (r) => (Number(r.charged) ? fmtRate(r.rate) : "") },
       { label: "Status", key: "status", render: (r) => dlBadge(r.status) },
@@ -1650,7 +1649,7 @@ async function dlAiCallView(ctx, id) {
     dlSec("Call"),
     h("div", { class: "dl-facts" },
       ctx.portal ? null : fact("Customer", c.customer || "House"),
-      fact("AI agent", c.agent), fact("Caller", dlPlus(c.caller), true), fact("Dialed number", dlPlus(c.called), true),
+      fact("AI agent", c.agent), fact("Caller", phoneNum(c.caller), true), fact("Dialed number", phoneNum(c.called), true),
       c.campaign ? fact("Campaign", c.campaign) : null,
       fact("Started", fmtTime(c.started_at), true), fact("Ended", ended, true), fact("Talk time", fmtDur(c.duration), true),
       fact("Status", DL_LABEL[c.status] || c.status), c.end_reason ? fact("End reason", c.end_reason) : null,

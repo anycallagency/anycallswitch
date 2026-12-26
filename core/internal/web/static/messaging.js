@@ -5,7 +5,7 @@
 const MSG_STATUS = { queued: "warn", sending: "warn", sent: "ok", delivered: "ok", failed: "err", received: "ok", ready: "ok", pending: "warn", refunded: "", available: "ok", sold: "", void: "err",
   approved: "ok", rejected: "err", running: "info", done: "ok", cancelled: "", active: "ok", disabled: "" };
 const msgBadge = (st, label) => h("span", { class: "badge nodot " + (MSG_STATUS[st] ?? "") }, String(label || st || "").toUpperCase());
-const plusNum = (n) => (n && /^\d+$/.test(n) ? "+" + n : n || "—");
+const msgNum = (n) => phoneNum(n) || "—";
 const mbText = (n) => (Number(n) >= 1024 ? `${Math.round(Number(n) / 102.4) / 10} GB` : `${fmtInt(n)} MB`);
 const msgRow = (k, v) => (v === "" || v == null ? null : h("div", { class: "msg-kv" }, h("span", {}, k), h("b", {}, v)));
 const smsPct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
@@ -122,8 +122,8 @@ function smsLogColumns(money) {
     { label: "Time", key: "created_at", render: (r) => fmtTime(r.created_at) },
     { label: "Customer", key: "customer", render: (r) => r.customer || h("span", { class: "muted" }, "staff test") },
     { label: "From", key: "sender", render: (r) => h("span", { class: "nm-flags" }, h("span", { class: "msg-dir " + r.direction, title: r.direction === "in" ? "Received" : "Sent" }, r.direction === "in" ? "IN" : "OUT"),
-      h("span", { class: "mono" }, plusNum(r.sender))) },
-    { label: "To", key: "recipient", render: (r) => h("span", { class: "mono" }, plusNum(r.recipient)) },
+      h("span", { class: "mono" }, msgNum(r.sender))) },
+    { label: "To", key: "recipient", render: (r) => h("span", { class: "mono" }, msgNum(r.recipient)) },
     { label: "Text", key: "body", render: (r) => h("span", { class: "msg-clip", title: r.body }, r.body) },
     { label: "Parts", key: "parts", num: true },
     money ? { label: "Provider", key: "provider", hideBelow: "lg", render: (r) => r.provider || h("span", { class: "faint" }, "—") } : null,
@@ -180,7 +180,7 @@ async function pageSms(root) {
 function smsDetail(r) {
   drawer(`SMS #${r.id}`, h("div", {},
     h("div", { class: "msg-bubble " + r.direction }, r.body),
-    msgRow("Status", msgBadge(r.status)), msgRow("Problem", r.error), msgRow("From", plusNum(r.sender)), msgRow("To", plusNum(r.recipient)),
+    msgRow("Status", msgBadge(r.status)), msgRow("Problem", r.error), msgRow("From", msgNum(r.sender)), msgRow("To", msgNum(r.recipient)),
     msgRow("Customer", r.customer), msgRow("Parts", `${r.parts} (${r.encoding === "ucs2" ? "Unicode" : "GSM"})`),
     msgRow("Price", Number(r.price) ? fmtMoney(r.price, 4) + (Number(r.refunded) ? " (returned)" : "") : ""),
     msgRow("Refund reason", r.refund_reason),
@@ -328,7 +328,7 @@ async function smsProviderPage(root, id) {
     columns: smsLogColumns(money).filter((c) => c && c.key !== "provider"), onRow: (r) => smsDetail(r), emptyTitle: "No texts through this provider yet." });
   const routes = (el) => subList(el, { path: "sms-routes", screen: "messaging", noun: "routes", filter: { provider_id: id },
     intro: "Numbers starting with these prefixes go through this provider. The longest matching prefix across all providers wins.",
-    columns: [{ label: "Prefix", render: (r) => (r.prefix ? "+" + r.prefix : h("span", { class: "muted" }, "every other number")) }],
+    columns: [{ label: "Prefix", render: (r) => (r.prefix ? r.prefix : h("span", { class: "muted" }, "every other number")) }],
     fields: [{ name: "prefix", label: "Prefix", help: "Digits, like 44. Empty catches every number with no other route." }],
     newLabel: "Add route", editTitle: "Edit route", emptyTitle: "No routes yet.", emptyText: "Add a prefix to send texts through this provider." });
   const setup = (el) => {
@@ -390,7 +390,7 @@ async function pageSmsPrices(root) {
       ktile("Without a route", fmtInt(rows.filter((r) => !routeOf(r.prefix)).length), { tone: rows.some((r) => !routeOf(r.prefix)) ? "warn" : "", caption: "texts to these fail" }),
       money ? ktile("Losing money", fmtInt(rows.filter((r) => (margin(r) ?? 0) < 0).length), { tone: rows.some((r) => (margin(r) ?? 0) < 0) ? "crit" : "ok", caption: "price below provider cost" }) : null),
     columns: [
-      { label: "Prefix", key: "prefix", render: (r) => h("span", { class: "mono" }, "+" + r.prefix) },
+      { label: "Prefix", key: "prefix", render: (r) => h("span", { class: "mono" }, r.prefix) },
       { label: "Country", key: "country" },
       { label: "Price per part", key: "price", num: true, render: (r) => fmtMoney(r.price, 4) },
       { label: "Provider", key: "provider", render: (r) => { const p = provOf(r); return p ? p.name : msgBadge("failed", "No route"); } },
@@ -399,7 +399,7 @@ async function pageSmsPrices(root) {
     ],
     onRow: ed ? (r) => msgEdit({ path: "sms-prices", fields, row: r, editTitle: "Edit price", reload }) : null,
     actions: ed ? () => [{ label: "Edit", icon: "l-edit", run: (r) => msgEdit({ path: "sms-prices", fields, row: r, editTitle: "Edit price", reload }) },
-      { label: "Delete", icon: "l-trash", tone: "crit", run: (r) => msgRemove("sms-prices", r, `Delete the price for +${r.prefix}?`, "Texts to these numbers are refused until a price is set again.", reload) }] : null,
+      { label: "Delete", icon: "l-trash", tone: "crit", run: (r) => msgRemove("sms-prices", r, `Delete the price for ${r.prefix}?`, "Texts to these numbers are refused until a price is set again.", reload) }] : null,
     emptyTitle: "No prices yet", emptyText: "Add a price per country, or import a CSV." });
 }
 
@@ -417,9 +417,9 @@ async function pageSmsRouting(root) {
   const check = busy(async () => {
     const r = await run(() => GET(`sms/route-check?number=${encodeURIComponent(num.value)}`));
     out.replaceChildren(h("div", { class: "msg-kvs" },
-      msgRow("Number", plusNum(r.number)), msgRow("Country", r.country || "—"),
+      msgRow("Number", msgNum(r.number)), msgRow("Country", r.country || "—"),
       msgRow("Customer price per part", r.price == null ? msgBadge("failed", "No price: refused") : fmtMoney(r.price, 4)),
-      msgRow("Provider", r.provider == null ? msgBadge("failed", "No route: refused") : `${r.provider} (route ${r.route_prefix ? "+" + r.route_prefix : "catch-all"})`),
+      msgRow("Provider", r.provider == null ? msgBadge("failed", "No route: refused") : `${r.provider} (route ${r.route_prefix ? r.route_prefix : "catch-all"})`),
       money && r.cost != null ? msgRow("Provider cost per part", fmtMoney(r.cost, 4)) : null,
       msgRow("Sender rule", r.sender_rule === "fixed" ? `Fixed sender ${r.sender_rule_sender}` : r.sender_rule === "number" ? "Numbers only" : "Any approved sender"),
       msgRow("Opted out", r.opted_out ? msgBadge("failed", "Yes: refused") : "No")));
@@ -430,12 +430,12 @@ async function pageSmsRouting(root) {
   await localList(root, { key: "sms-routes", fetch: async () => (await GET("sms-routes?limit=1000")).rows, searchHint: "Prefix or provider",
     search: (r) => `${r.prefix} ${nameIn(provs, r.provider_id)}`,
     chips: provs.slice(0, 6).map((p) => ({ label: p.name, test: (r) => r.provider_id === p.id })),
-    columns: [{ label: "Prefix", key: "prefix", render: (r) => (r.prefix ? h("span", { class: "mono" }, "+" + r.prefix) : h("span", { class: "muted" }, "every other number")) },
+    columns: [{ label: "Prefix", key: "prefix", render: (r) => (r.prefix ? h("span", { class: "mono" }, r.prefix) : h("span", { class: "muted" }, "every other number")) },
       { label: "Provider", key: "provider_id", render: (r) => nameIn(provs, r.provider_id) },
       { label: "Provider status", key: "status", render: (r) => { const p = provs.find((x) => x.id === r.provider_id); return p ? msgBadge(p.status === "active" ? "active" : "disabled", p.status === "active" ? "On" : "Off") : ""; } }],
     onRow: ed ? (r) => msgEdit({ path: "sms-routes", fields, row: r, editTitle: "Edit route", reload }) : null,
     actions: ed ? () => [{ label: "Edit", icon: "l-edit", run: (r) => msgEdit({ path: "sms-routes", fields, row: r, editTitle: "Edit route", reload }) },
-      { label: "Delete", icon: "l-trash", tone: "crit", run: (r) => msgRemove("sms-routes", r, `Delete the route for ${r.prefix ? "+" + r.prefix : "every other number"}?`, "Texts to these numbers use the next matching route, or are refused.", reload) }] : null,
+      { label: "Delete", icon: "l-trash", tone: "crit", run: (r) => msgRemove("sms-routes", r, `Delete the route for ${r.prefix ? r.prefix : "every other number"}?`, "Texts to these numbers use the next matching route, or are refused.", reload) }] : null,
     emptyTitle: "No routes yet.", emptyText: "One route with an empty prefix sends everything through one provider." });
 }
 
@@ -462,7 +462,7 @@ async function pageSmsSenders(root) {
       { label: "Customer", key: "customer" },
       { label: "What it is for", key: "use_case", cls: "wrap" },
       { label: "Status", key: "status", render: (r) => msgBadge(r.status, r.status === "pending" ? "Waiting" : r.status) },
-      { label: "Note", key: "note", cls: "wrap", render: (r) => r.note || h("span", { class: "faint" }, "—") },
+      { label: "Note", key: "note", cls: "wrap", render: (r) => noPlus(r.note) || h("span", { class: "faint" }, "—") },
       { label: "Asked", key: "created_at", render: (r) => fmtTime(r.created_at) },
       { label: "Reviewed", key: "reviewed_at", render: (r) => (r.reviewed_at ? `${fmtTime(r.reviewed_at)} · ${r.reviewed_by}` : h("span", { class: "faint" }, "—")) },
     ],
@@ -489,13 +489,13 @@ async function pageSmsSenderRules(root) {
   await localList(root, { key: "sms-sender-rules", fetch: async () => (await GET("sms-sender-rules?limit=1000")).rows, searchHint: "Country or prefix",
     search: (r) => `${r.prefix} ${r.country} ${r.sender}`,
     chips: RULES.map(([v, l]) => ({ label: l, test: (r) => r.rule === v })),
-    columns: [{ label: "Prefix", key: "prefix", render: (r) => h("span", { class: "mono" }, "+" + r.prefix) }, { label: "Country", key: "country" },
+    columns: [{ label: "Prefix", key: "prefix", render: (r) => h("span", { class: "mono" }, r.prefix) }, { label: "Country", key: "country" },
       { label: "Sender allowed", key: "rule", render: (r) => (RULES.find((x) => x[0] === r.rule) || [r.rule, r.rule])[1] },
       { label: "Fixed sender", key: "sender", render: (r) => (r.rule === "fixed" ? h("span", { class: "mono" }, r.sender) : h("span", { class: "faint" }, "—")) },
       { label: "Note", key: "note", cls: "wrap" }],
     onRow: ed ? (r) => msgEdit({ path: "sms-sender-rules", fields, row: r, editTitle: "Edit country rule", reload }) : null,
     actions: ed ? () => [{ label: "Edit", icon: "l-edit", run: (r) => msgEdit({ path: "sms-sender-rules", fields, row: r, editTitle: "Edit country rule", reload }) },
-      { label: "Delete", icon: "l-trash", tone: "crit", run: (r) => msgRemove("sms-sender-rules", r, `Delete the rule for +${r.prefix}?`, "Texts to this country accept any approved sender again.", reload) }] : null,
+      { label: "Delete", icon: "l-trash", tone: "crit", run: (r) => msgRemove("sms-sender-rules", r, `Delete the rule for ${r.prefix}?`, "Texts to this country accept any approved sender again.", reload) }] : null,
     emptyTitle: "No country rules", emptyText: "Without a rule a country takes any approved sender." });
 }
 
@@ -508,7 +508,7 @@ async function pageSmsNumbers(root) {
     searchHint: "Number or customer",
     facets: [{ label: "Texting on", params: { texting: "1" } }, { label: "Calls only", params: { texting: "0" } }],
     columns: [
-      { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, plusNum(r.number)) },
+      { label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, msgNum(r.number)) },
       { label: "Customer", key: "customer" },
       { label: "Type", key: "number_type", render: (r) => h("span", { class: "mono" }, String(r.number_type || "").toUpperCase()) },
       { label: "Status", key: "status", render: (r) => msgBadge(r.status === "active" ? "active" : "pending", r.status) },
@@ -568,10 +568,10 @@ async function pageSmsOptouts(root) {
     intro: "Numbers that must not get texts. A reply with a stop word adds the number here by itself.",
     searchHint: "Number or note",
     facets: [{ label: "Replied STOP", params: { source: "stop" } }, { label: "Added by staff", params: { source: "staff" } }, { label: "Customer asked", params: { source: "customer" } }],
-    columns: [{ label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, plusNum(r.number)) },
+    columns: [{ label: "Number", key: "number", render: (r) => h("span", { class: "mono" }, msgNum(r.number)) },
       { label: "Why", key: "source", render: (r) => ({ stop: "Replied STOP", staff: "Added by staff", customer: "Customer asked" })[r.source] || r.source },
       { label: "Note", key: "note", cls: "wrap" }, { label: "Added", key: "created_at", render: (r) => fmtTime(r.created_at) }],
-    actions: ed ? (r, load) => [{ label: "Remove", icon: "l-trash", tone: "crit", run: () => msgRemove("sms-optouts", r, `Allow texts to ${plusNum(r.number)} again?`, "Only do this when the person asked to get texts again.", load) }] : null,
+    actions: ed ? (r, load) => [{ label: "Remove", icon: "l-trash", tone: "crit", run: () => msgRemove("sms-optouts", r, `Allow texts to ${msgNum(r.number)} again?`, "Only do this when the person asked to get texts again.", load) }] : null,
     onNew: (load) => msgEdit({ path: "sms-optouts", fields, defaults: { source: "staff" }, newLabel: "Add number", reload: load }), newLabel: "Add number",
     importHelp: "CSV columns: number,source,note",
     emptyTitle: "No opt-outs", emptyText: "Numbers that replied STOP show here.",

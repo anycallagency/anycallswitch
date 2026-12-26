@@ -10,7 +10,6 @@ const pmBadge = (st) => {
   const [cls, label] = map[st] || ["", String(st || "").toUpperCase()];
   return h("span", { class: "badge nodot " + cls }, label);
 };
-const pmPlus = (n) => (n && /^\d+$/.test(n) ? "+" + n : n || "");
 const pmCtx = (ctx) => ctx || { title() {}, sub() {}, actions() {}, badge() {} };
 const pmTab = () => new URLSearchParams(location.hash.split("?")[1] || "").get("tab");
 const pmOff = (what) => stateEmpty(`${what} is not available yet.`, "Ask support if you need it.");
@@ -72,7 +71,7 @@ async function pmInfo(root) {
 function pmFromSelect(info, sum) {
   return h("select", { "aria-label": "From" },
     h("option", { value: "" }, info.default_sender ? `Default (${info.default_sender})` : "Default sender"),
-    info.numbers.length ? h("optgroup", { label: "Your numbers" }, info.numbers.map((n) => h("option", { value: n }, pmPlus(n)))) : null,
+    info.numbers.length ? h("optgroup", { label: "Your numbers" }, info.numbers.map((n) => h("option", { value: n }, phoneNum(n)))) : null,
     (sum.sender_names || []).length ? h("optgroup", { label: "Your sender names" }, sum.sender_names.map((n) => h("option", { value: n }, n))) : null);
 }
 /* Same design as the Any Call portal. Two panes: the form (To, From, Message) on the left and,
@@ -125,7 +124,7 @@ function pmCompose(info, sum, o) {
         const tone = !c.ok ? ["err", "Invalid number"] : c.pr ? ["ok", "Allowed"] : ["err", "No price, not sent"];
         if (c.pr) { est += Number(c.pr.price) * parts; known++; }
         return h("div", { class: "pm-row" },
-          h("span", { class: "pm-row-n" }, h("span", { class: "mono" }, pmPlus(c.n.replace(/^\+/, ""))), c.pr ? h("span", { class: "muted" }, " " + c.pr.country) : null),
+          h("span", { class: "pm-row-n" }, h("span", { class: "mono" }, phoneNum(c.n.replace(/^\+/, ""))), c.pr ? h("span", { class: "muted" }, " " + c.pr.country) : null),
           h("span", { class: "badge nodot " + tone[0] }, tone[1]),
           c.pr ? h("span", { class: "muted" }, `${fmtMoney(c.pr.price, 4)} per part`) : h("span"),
           c.pr ? h("span", { class: "mono pm-row-c" }, fmtMoney(Number(c.pr.price) * parts, 4)) : h("span"));
@@ -139,7 +138,7 @@ function pmCompose(info, sum, o) {
       const qq = await papi("POST", "sms/quote", { to: to.value, text: text.value });
       if (my !== seq) return;
       quote.replaceChildren(h("span", { class: "muted" }, "Cost"), h("b", {}, fmtMoney(qq.total, 4)),
-        qq.unpriced.length ? h("span", { class: "pm-warn" }, `No price for ${qq.unpriced.slice(0, 3).map(pmPlus).join(", ")}${qq.unpriced.length > 3 ? "…" : ""}: not sent.`) : null);
+        qq.unpriced.length ? h("span", { class: "pm-warn" }, `No price for ${qq.unpriced.slice(0, 3).map((n) => phoneNum(n)).join(", ")}${qq.unpriced.length > 3 ? "…" : ""}: not sent.`) : null);
     } catch { quote.replaceChildren(); }
   }, 300);
   to.addEventListener("input", refresh); text.addEventListener("input", refresh); from.addEventListener("change", refresh); refresh();
@@ -161,7 +160,7 @@ function pmCompose(info, sum, o) {
 function pmProblems(r, what) {
   drawer("Some texts were not sent", h("div", {},
     h("p", {}, `${fmtInt(r.queued)} ${what} for ${fmtMoney(r.total, 4)}. These were not sent:`),
-    h("ul", { class: "problems" }, r.problems.map((p) => h("li", {}, `${pmPlus(p.number)}: ${p.reason}`)))), [], { sub: r.refused ? `${fmtInt(r.refused)} refused` : null });
+    h("ul", { class: "problems" }, r.problems.map((p) => h("li", {}, `${phoneNum(p.number)}: ${p.reason}`)))), [], { sub: r.refused ? `${fmtInt(r.refused)} refused` : null });
 }
 function pmSend(el, info, sum, after) {
   const btn = h("button", { class: "btn primary", type: "button" }, "Send");
@@ -185,13 +184,13 @@ function pmInbox(el, info, after) {
     columns: [
       { label: "", render: (r) => (r.read_at ? null : h("span", { class: "pm-dot", title: "Unread" })) },
       { label: "Received", render: (r) => fmtTime(r.created_at) },
-      { label: "From", render: (r) => h("span", { class: "mono" }, pmPlus(r.sender)) },
-      { label: "To", render: (r) => h("span", { class: "mono" }, pmPlus(r.recipient)) },
+      { label: "From", render: (r) => h("span", { class: "mono" }, phoneNum(r.sender)) },
+      { label: "To", render: (r) => h("span", { class: "mono" }, phoneNum(r.recipient)) },
       { label: "Message", cls: "wrap", render: (r) => h("span", { class: "pm-body" + (r.read_at ? "" : " unread") }, r.body) },
     ],
     actions: [{ label: "Mark read", show: (r) => !r.read_at, run: busy(async (r) => { await run(() => papi("POST", "sms/read", { ids: [r.id] })); lv.load(); after(); }) }],
     onRow: (r) => pmMessage(r, () => { lv.load(); after(); }),
-    empty: "No texts received yet", emptyHint: info.numbers.length ? `Texts sent to ${info.numbers.slice(0, 3).map(pmPlus).join(", ")} show here.` : "Texts sent to your numbers show here once you hold a number with texting on.",
+    empty: "No texts received yet", emptyHint: info.numbers.length ? `Texts sent to ${info.numbers.slice(0, 3).map((n) => phoneNum(n)).join(", ")} show here.` : "Texts sent to your numbers show here once you hold a number with texting on.",
   });
   const readAll = h("button", { class: "btn", type: "button", onclick: busy(async () => {
     const r = await run(() => papi("POST", "sms/read", { all: true })); toast(r.message || "All marked read."); lv.load(); after();
@@ -201,11 +200,11 @@ function pmInbox(el, info, after) {
 }
 function pmMessage(r, after) {
   if (r.direction === "in" && !r.read_at) papi("POST", "sms/read", { ids: [r.id] }).then(after).catch(() => {});
-  drawer(r.direction === "in" ? `From ${pmPlus(r.sender)}` : `To ${pmPlus(r.recipient)}`, h("div", {},
+  drawer(r.direction === "in" ? `From ${phoneNum(r.sender)}` : `To ${phoneNum(r.recipient)}`, h("div", {},
     h("div", { class: "msg-bubble " + (r.direction || "out") }, r.body),
     h("div", { class: "msg-kv" }, h("span", {}, "Time"), h("b", {}, fmtTime(r.created_at))),
-    h("div", { class: "msg-kv" }, h("span", {}, "From"), h("b", { class: "mono" }, pmPlus(r.sender))),
-    h("div", { class: "msg-kv" }, h("span", {}, "To"), h("b", { class: "mono" }, pmPlus(r.recipient))),
+    h("div", { class: "msg-kv" }, h("span", {}, "From"), h("b", { class: "mono" }, phoneNum(r.sender))),
+    h("div", { class: "msg-kv" }, h("span", {}, "To"), h("b", { class: "mono" }, phoneNum(r.recipient))),
     r.direction === "out" ? [h("div", { class: "msg-kv" }, h("span", {}, "Parts"), h("b", {}, String(r.parts))),
       h("div", { class: "msg-kv" }, h("span", {}, "Price"), h("b", {}, fmtMoney(r.price, 4), Number(r.refunded) ? " (returned)" : "")),
       r.refund_reason ? h("div", { class: "msg-kv" }, h("span", {}, "Refund note"), h("b", {}, r.refund_reason)) : null,
@@ -222,8 +221,8 @@ function pmSent(el, jobId) {
     params: (c) => ({ direction: "out", ...(st[c] ? { status: st[c] } : {}), ...(jobId ? { job_id: jobId } : {}) }),
     columns: [
       { label: "Sent", render: (r) => fmtTime(r.created_at) },
-      { label: "From", render: (r) => h("span", { class: "mono" }, pmPlus(r.sender)) },
-      { label: "To", render: (r) => h("span", { class: "mono" }, pmPlus(r.recipient)) },
+      { label: "From", render: (r) => h("span", { class: "mono" }, phoneNum(r.sender)) },
+      { label: "To", render: (r) => h("span", { class: "mono" }, phoneNum(r.recipient)) },
       { label: "Message", render: (r) => h("span", { class: "pm-body", title: r.body }, r.body) },
       { label: "Parts", num: true, render: (r) => String(r.parts) },
       { label: "Price", num: true, render: (r) => (Number(r.refunded) ? h("s", { title: r.refund_reason || "Returned to your balance" }, fmtMoney(r.price, 4)) : fmtMoney(r.price, 4)) },
@@ -242,7 +241,7 @@ function pmBulk(el, info, sum, after) {
     list.replaceChildren(table([
       { label: "Name", render: (r) => r.name },
       { label: "Started", render: (r) => fmtTime(r.created_at) },
-      { label: "From", render: (r) => h("span", { class: "mono" }, pmPlus(r.sender) || "default") },
+      { label: "From", render: (r) => h("span", { class: "mono" }, phoneNum(r.sender) || "default") },
       { label: "Numbers", num: true, render: (r) => fmtInt(r.total) },
       { label: "Delivered", num: true, render: (r) => fmtInt(r.delivered) },
       { label: "Failed", num: true, render: (r) => fmtInt(r.failed) },
@@ -273,7 +272,7 @@ async function pmSenders(el) {
       { label: "Sender name", render: (r) => h("span", { class: "mono" }, r.sender) },
       { label: "What it is for", cls: "wrap", render: (r) => r.use_case },
       { label: "Status", render: (r) => pmBadge(r.status === "pending" ? "pending" : r.status) },
-      { label: "Note from our team", cls: "wrap", render: (r) => r.note || h("span", { class: "faint" }, "—") },
+      { label: "Note from our team", cls: "wrap", render: (r) => noPlus(r.note) || h("span", { class: "faint" }, "—") },
       { label: "Asked", render: (r) => fmtTime(r.created_at) },
     ], res.rows, { card: true, columnsKey: "portal-sms-senders",
       actions: [{ label: "Remove", tone: "crit", run: async (r) => {
@@ -305,7 +304,7 @@ async function pmPrices(el) {
   const paint = () => {
     const ql = q.toLowerCase();
     const list = rows.filter((r) => !q || `${r.country} ${r.prefix}`.toLowerCase().includes(ql));
-    box.replaceChildren(table([{ label: "Country", render: (r) => r.country }, { label: "Prefix", render: (r) => h("span", { class: "mono" }, "+" + r.prefix) },
+    box.replaceChildren(table([{ label: "Country", render: (r) => r.country }, { label: "Prefix", render: (r) => h("span", { class: "mono" }, r.prefix) },
       { label: "Send, per part", num: true, render: (r) => fmtMoney(r.price, 4) }, { label: "Receive", num: true, render: () => "Free" }], list, {
       card: true, columnsKey: "portal-sms-prices",
       toolbar: { search: { value: q, placeholder: "Country or prefix", onInput: (v) => {

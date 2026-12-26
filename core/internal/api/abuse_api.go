@@ -190,7 +190,7 @@ func (a *API) abuseForm(w http.ResponseWriter, r *http.Request) {
 <p class="note">Received an unwanted call or message from a number on `+html.EscapeString(def2(company, "our network"))+`? Tell us. Reports go straight to our abuse desk.</p>
 <form method="post" action="/api/public/abuse" class="abuse-form" enctype="multipart/form-data">
 <label>What happened<select name="category">`+opts+`</select></label>
-<label>Number that called you <input name="number" required maxlength="40" inputmode="tel" placeholder="+1 202 555 0100"></label>
+<label>Number that called you <input name="number" required maxlength="40" inputmode="tel" placeholder="1 202 555 0100"></label>
 <label>Your number (optional) <input name="called_number" maxlength="40" inputmode="tel"></label>
 <label>When (optional) <input name="call_time" maxlength="60" placeholder="2026-12-26 14:05 UTC"></label>
 <label>Account or sender name, if you know it (optional) <input name="reported_account" maxlength="120"></label>

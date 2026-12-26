@@ -207,6 +207,10 @@ const fmtMoney = (v, d = 2) => {
 };
 const fmtRate = (v) => (MONEY.style === "code" ? Number(v || 0).toFixed(4) + " " + MONEY.code : "$" + Number(v || 0).toFixed(4));
 const fmtInt = (v) => Number(v || 0).toLocaleString();
+// Phone numbers are shown without a leading "+". noPlus also cleans numbers inside a sentence (older
+// money notes hold them); amounts and signs such as "+$5.00" or "+0.002" stay as they are.
+const noPlus = (v) => (typeof v === "string" ? v.replace(/(^|[^\w+.:])\+(?=\d{6,15}(?![\d.]))/g, "$1") : v);
+const phoneNum = (n) => String(n ?? "").trim().replace(/^\+(?=[\d(])/, "");
 const pad2 = (n) => String(n).padStart(2, "0");
 const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const fmtTime = (v) => {
@@ -1292,9 +1296,9 @@ function lineChart(series, labels, aria) {
 // meter on the left, the form on the right. The meter plays sample calls to fictional numbers and shows
 // what the switch does on every real call: price it each second and know how long the balance lasts.
 const SIGNIN_CALLS = [
-  { to: "+44 20 7946 0958", where: "United Kingdom, London", rate: 0.0140, secs: 34 },
-  { to: "+1 212 555 0147", where: "United States, New York", rate: 0.0065, secs: 27 },
-  { to: "+61 491 570 156", where: "Australia, mobile", rate: 0.0390, secs: 22 },
+  { to: "44 20 7946 0958", where: "United Kingdom, London", rate: 0.0140, secs: 34 },
+  { to: "1 212 555 0147", where: "United States, New York", rate: 0.0065, secs: 27 },
+  { to: "61 491 570 156", where: "Australia, mobile", rate: 0.0390, secs: 22 },
 ];
 function signinMeter() {
   const still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;

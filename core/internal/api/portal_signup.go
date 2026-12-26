@@ -177,7 +177,7 @@ func (a *API) portalSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if phone != "" && !reSignupWA.MatchString(phone) {
-		bad("Enter the phone number with digits only, like +1 555 000 0000.")
+		bad("Enter the phone number with digits only, like 1 555 000 0000.")
 		return
 	}
 	tg, wa := strings.TrimPrefix(strings.TrimSpace(in.Telegram), "@"), strings.TrimSpace(in.Whatsapp)
@@ -194,7 +194,7 @@ func (a *API) portalSignup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if wa != "" && !reSignupWA.MatchString(wa) {
-			bad("Enter your WhatsApp number with the country code, like +1 555 000 0000.")
+			bad("Enter your WhatsApp number with the country code, like 1 555 000 0000.")
 			return
 		}
 	}
