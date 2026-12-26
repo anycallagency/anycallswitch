@@ -58,7 +58,7 @@ updates, password reset and the API key.
 
 ## What you get
 
-| | |
+| Area | What it does |
 |---|---|
 | **Customers and SIP** | Prepaid and postpaid customers with credit and channel limits. SIP accounts with password or IP sign-in; changes reach Asterisk at once, no reload. Bulk create, CSV import, caller-ID lists, number rules. |
 | **Routing** | Trunks with live registration and reachability, route groups (fixed order, cheapest first, or share by weight), failover by SIP code, tech prefixes, caller-ID rewrite, and calls that would lose money skipped. |
