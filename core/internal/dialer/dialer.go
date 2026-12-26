@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"anycall-switch/internal/anycall"
 	"anycall-switch/internal/config"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
@@ -149,6 +150,11 @@ func (r *runner) tick(ctx context.Context, now time.Time) {
 			if active == 0 {
 				r.note(ctx, c.id, "Waiting to call numbers again.")
 			}
+			continue
+		}
+		// no working Any Call key: the call engine would refuse every leg, so dial (and charge) nothing
+		if ok, _ := anycall.Allowed(); !ok {
+			r.note(ctx, c.id, "Waiting: the Any Call API key is not active (Settings → Default provider).")
 			continue
 		}
 		if m == nil || !m.Connected() {

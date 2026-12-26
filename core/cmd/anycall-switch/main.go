@@ -3,15 +3,17 @@
 //	anycall-switch                 run the panel, API and call engine
 //	anycall-switch migrate         apply database changes and exit
 //	anycall-switch reset-password  set root back to the default password (forced change at next sign-in)
-//	anycall-switch connect         check the Any Call API key in ANYCALL_API_KEY and save it (used by the installer)
+//	anycall-switch connect         check the Any Call API key given on standard input and save it (used by the installer)
 package main
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -65,8 +67,14 @@ func main() {
 	case "migrate":
 		return
 	case "connect":
-		// the key comes from the environment, never the command line (other users can read that in ps)
-		if err := connectAnyCall(ctx, db, os.Getenv("ANYCALL_API_KEY"), os.Getenv("ANYCALL_API_URL")); err != nil {
+		// The key comes on standard input: never the command line (other users can read that in ps), and
+		// not the environment either when run through sudo, which writes those values to the system log.
+		// ANYCALL_API_KEY is still read when set, for scripts that run this without sudo.
+		key := os.Getenv("ANYCALL_API_KEY")
+		if strings.TrimSpace(key) == "" {
+			key, _ = bufio.NewReader(io.LimitReader(os.Stdin, 4096)).ReadString('\n')
+		}
+		if err := connectAnyCall(ctx, db, key, os.Getenv("ANYCALL_API_URL")); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -215,7 +223,7 @@ func switchStats(ctx context.Context, db *sql.DB, eng *agi.Engine) anycall.Stats
 func connectAnyCall(ctx context.Context, db *sql.DB, key, base string) error {
 	key = strings.TrimSpace(key)
 	if key == "" || len(key) > 200 || strings.ContainsAny(key, " \r\n\t") {
-		return errors.New("Set ANYCALL_API_KEY to your Any Call API key (it starts with ack_).")
+		return errors.New("Give your Any Call API key (it starts with ack_) on standard input, for example: read -rs KEY; printf '%s\\n' \"$KEY\" | sudo -u anycall anycall-switch connect")
 	}
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" {

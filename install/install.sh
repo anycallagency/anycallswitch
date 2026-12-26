@@ -177,7 +177,9 @@ install -d -m 0750 -o anycall -g anycall /var/lib/anycall-switch
 # create the schema now so Asterisk finds its tables on first start
 sudo -u anycall /usr/local/bin/anycall-switch migrate
 # save the checked key, so the licence, SMS and eSIM work from the first start
-sudo -u anycall --preserve-env=ANYCALL_API_KEY,ANYCALL_API_URL /usr/local/bin/anycall-switch connect || die "Saving the Any Call API key failed."
+# the key goes on standard input: sudo writes environment values it passes on to the system log
+printf '%s\n' "$ANYCALL_API_KEY" | sudo -u anycall --preserve-env=ANYCALL_API_URL /usr/local/bin/anycall-switch connect \
+  || die "Saving the Any Call API key failed."
 unset ANYCALL_API_KEY
 # Asterisk reads only the realtime SIP tables, which exist once the schema is in place.
 mariadb <<'SQL'

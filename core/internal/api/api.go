@@ -653,19 +653,23 @@ func (a *API) Handler(panel fs.FS) http.Handler {
 			return
 		}
 		if r.URL.Path == "/portal" || strings.HasPrefix(r.URL.Path, "/portal/") {
-			tags.revalidate(w, panel, "portal.html")
-			http.ServeFileFS(w, r, panel, "portal.html")
+			tags.servePage(w, r, panel, "portal.html")
 			return
 		}
 		// single-page app: unknown paths get index.html
 		if r.URL.Path != "/" {
 			if _, err := fs.Stat(panel, strings.TrimPrefix(r.URL.Path, "/")); err != nil {
-				r2 := r.Clone(r.Context())
-				r2.URL.Path = "/"
-				tags.revalidate(w, panel, "index.html")
-				files.ServeHTTP(w, r2)
+				tags.servePage(w, r, panel, "index.html")
 				return
 			}
+		}
+		if r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") {
+			name := strings.TrimPrefix(r.URL.Path, "/")
+			if name == "" {
+				name = "index.html"
+			}
+			tags.servePage(w, r, panel, name)
+			return
 		}
 		tags.revalidate(w, panel, r.URL.Path)
 		files.ServeHTTP(w, r)

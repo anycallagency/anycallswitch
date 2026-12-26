@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- A refused API key stays refused until Any Call accepts it again, even after a restart or a lost
+  connection, and campaigns stop dialling and charging while the key is not active. A last good
+  check dated in the future no longer stretches the 6-hour grace.
+- The licence bar in the panel refreshes every minute, so an open panel shows a stopped or restarted
+  key without a reload. Page assets carry a content version, so browsers and caches load new panel
+  code after an update.
+- Each check-in reply is signed by Any Call over a fresh challenge the switch sends, so a spoofed or
+  replayed "active" reply can no longer keep a switch running; an unsigned reply counts only as a
+  missed check-in (grace), never as a fresh go-ahead.
+- A new install on a key whose switch is blocked is blocked too, so a block can no longer be slipped
+  by changing the install id.
+- `anycall-switch connect` reads the API key on standard input, so sudo no longer writes it to the
+  system log. The installer and docs use this.
+- Changing an SMS or eSIM provider's address now needs its auth value typed again, so a stored key is
+  never sent to a new address.
 - Trunks page shows live Registration and Far end from Asterisk, with Registered and Needs attention
   tiles, and an edit sheet with a provider picker and IP or AUTH authentication.
 - Customers and the mobile apps get the server's public IP as the SIP address (or the name set in

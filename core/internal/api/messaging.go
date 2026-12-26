@@ -53,6 +53,36 @@ func prefixCheck(required bool) func(context.Context, *http.Request, int64, map[
 	}
 }
 
+// secretFollowsAddress: a provider's stored secret is sent to its addresses. Changing an address
+// without typing the secret again would let anyone allowed to edit the row send the stored secret
+// (for the Any Call rows, the Any Call API key) to a server of their own, so it is refused.
+func (a *API) secretFollowsAddress(table string, next func(context.Context, *http.Request, int64, map[string]any) error, urlCols ...string) func(context.Context, *http.Request, int64, map[string]any) error {
+	return func(ctx context.Context, r *http.Request, id int64, v map[string]any) error {
+		if _, typed := v["auth_value"]; !typed && id > 0 {
+			for _, col := range urlCols {
+				nu, ok := v[col]
+				if !ok {
+					continue
+				}
+				var old, secret string
+				err := a.DB.QueryRowContext(ctx, "SELECT COALESCE("+col+",''), COALESCE(auth_value,'') FROM "+table+" WHERE id=?", id).Scan(&old, &secret)
+				if err == nil && addressMoves(old, fmt.Sprint(nu), secret) {
+					return badInput("Type the auth value again when you change the address: the stored one is never sent to a new address.")
+				}
+			}
+		}
+		if next != nil {
+			return next(ctx, r, id, v)
+		}
+		return nil
+	}
+}
+
+// addressMoves: a row that holds a secret is being pointed somewhere else.
+func addressMoves(old, next, secret string) bool {
+	return strings.TrimSpace(secret) != "" && strings.TrimSpace(old) != strings.TrimSpace(next)
+}
+
 func (a *API) messagingResources() []*resource {
 	return []*resource{
 		{Path: "sms-providers", Table: "sms_providers", Screen: "messaging", HasCreated: true, Search: []string{"name", "url"},
@@ -81,7 +111,7 @@ func (a *API) messagingResources() []*resource {
 				{Name: "in_id_field", Kind: kStr, Max: 60},
 				{Name: "status", Kind: kEnum, Enum: []string{"active", "disabled"}, Filter: true},
 			},
-			Check: httpURL("url"),
+			Check: a.secretFollowsAddress("sms_providers", httpURL("url"), "url"),
 			OnSaved: func(ctx context.Context, id int64, old map[string]any) error {
 				_, err := a.DB.ExecContext(ctx, `UPDATE sms_providers SET webhook_token=? WHERE id=? AND webhook_token=''`,
 					randomString(32, "abcdefghijkmnopqrstuvwxyz23456789"), id)
@@ -117,7 +147,7 @@ func (a *API) messagingResources() []*resource {
 				{Name: "source", Kind: kStr, ReadOnly: true},
 				{Name: "status", Kind: kEnum, Enum: []string{"active", "disabled"}, Filter: true},
 			},
-			Check: func(ctx context.Context, r *http.Request, id int64, v map[string]any) error {
+			Check: a.secretFollowsAddress("esim_providers", func(ctx context.Context, r *http.Request, id int64, v map[string]any) error {
 				if err := httpURL("order_url")(ctx, r, id, v); err != nil {
 					return err
 				}
@@ -130,7 +160,7 @@ func (a *API) messagingResources() []*resource {
 					}
 				}
 				return nil
-			}},
+			}, "order_url", "status_url")},
 		{Path: "esim-packages", Table: "esim_packages", Screen: "messaging", HasCreated: true, Import: true, Batch: true,
 			Search: []string{"name", "region", "provider_code"},
 			Fields: []field{

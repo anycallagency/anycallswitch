@@ -449,13 +449,16 @@ function renderShell() {
   const content = h("main", { class: "content" });
   // Licence: calls run only while a valid Any Call API key is connected (Settings → Default provider)
   const licBar = h("div", { class: "lic-bar", role: "alert", hidden: true });
-  GET("license").then((l) => {
-    if (l.active) return;
+  // read again every minute, so a panel left open shows a key that was disabled or enabled at Any Call
+  const showLic = () => GET("license").then((l) => {
+    if (l.active) { licBar.hidden = true; return; }
     licBar.replaceChildren(h("b", {}, "Calls are stopped. "), l.reason || "No valid Any Call API key.",
       can("settings") ? [" ", h("a", { href: "#/settings?tab=anycall" }, "Open Settings → Default provider"),
         " · No Any Call account yet? ", h("a", { href: "https://anycallagency.org/signup?ref=SWITCH", target: "_blank", rel: "noopener" }, "Create one free")] : null);
     licBar.hidden = false;
   }).catch(() => {});
+  showLic();
+  every(60000, showLic);
   const desc = DESC[route.path];
   const head = pageTitle({ title: pageTitleOf(route), sub: desc });
   const upDot = h("a", { class: "up", href: can("system") ? "#/events" : "#/health" }, "Checking…");
