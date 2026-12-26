@@ -76,16 +76,15 @@ at this server.
 ## 5. Connect Any Call
 
 You connected your key during the install. You can see or change it in **Settings > Default provider**.
-The switch takes calls only while a valid Any Call API key is connected.
-It checks the key every 5 minutes. A wrong or revoked key stops calls at once; if Any Call cannot be
-reached, calls carry on for 6 hours. The same key loads SMS prices and eSIM plans.
+The switch takes calls only while a valid Any Call API key is connected. The same key loads SMS
+prices and eSIM plans.
 
-To change the key from the command line (typed without showing, and passed in the environment so it
-never appears in `ps` or your shell history):
+To change the key from the command line (typed without showing, and passed on standard input so it
+never appears in `ps`, your shell history or the system log):
 
 ```bash
-read -rsp "Any Call API key: " ANYCALL_API_KEY && export ANYCALL_API_KEY
-sudo -u anycall --preserve-env=ANYCALL_API_KEY anycall-switch connect
+read -rsp "Any Call API key: " ANYCALL_API_KEY; echo
+printf '%s\n' "$ANYCALL_API_KEY" | sudo -u anycall anycall-switch connect; unset ANYCALL_API_KEY
 ```
 
 A key Any Call does not accept is refused and the saved key stays as it was.

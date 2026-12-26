@@ -19,15 +19,9 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="#what-you-get">What you get</a> ·
   <a href="#compared-with-magnusbilling-8">Compared with MagnusBilling</a> ·
-  <a href="#screenshots">Screenshots</a> ·
   <a href="docs/install.md">Install guide</a> ·
   <a href="CHANGELOG.md">Changelog</a>
-</p>
-
-<p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="The staff dashboard: calls, answer rate, revenue and margin for today and this month, with a 24-hour call chart" width="900">
 </p>
 
 ## Why Any Call Switch
@@ -62,22 +56,6 @@ a new password straight away.
 
 The [install guide](docs/install.md) covers HTTPS, adding your first carrier and customer, and updates.
 
-## What you get
-
-| Area | What it does |
-|---|---|
-| **Customers and SIP** | Prepaid and postpaid customers with credit and channel limits. SIP accounts with password or IP sign-in; changes reach Asterisk at once, no reload. Bulk create, CSV import, caller-ID lists, number rules. |
-| **Routing** | Trunks with live registration and reachability, route groups (fixed order, cheapest first, or share by weight), failover by SIP code, tech prefixes, caller-ID rewrite, and calls that would lose money skipped. |
-| **Rates** | Rate plans with CSV import, billing steps, minimum seconds and connect fees. Prefix rates and US NPA-NXX jurisdiction pricing with LERG import. Provider rates and provider balances. |
-| **Numbers** | A stock of inbound numbers with monthly rent and per-minute price. Customers buy numbers in the portal and send calls to a SIP account or forward them to a phone. |
-| **SMS and eSIM** | Any HTTP SMS supplier, with delivery reports and replies. eSIM packages from your own codes or a supplier API, sold in the portal with a QR code. |
-| **AI calling** | AI agents with ElevenLabs voices and press-1 campaigns with pacing, calling hours and do-not-call. |
-| **Web Dialer** | Calls from the browser, no plugins, for staff and customers, billed to the SIP account. |
-| **Money** | Top-ups with a full money log, invoices and receipts, vouchers and promo codes, Stripe Checkout, PayPal, bank transfer or crypto with approval. |
-| **Reports** | Call records with SIP code and hangup side, failed and blocked calls, summary by day, customer, trunk or destination with ASR, ACD and profit. |
-| **Security** | Staff roles with per-screen rights, IP-limited API keys, blocklists, login devices, fail2ban blocking from the panel, STIR/SHAKEN signing, audit log. |
-| **Customer portal** | Calls, balance, top-up, numbers, SMS, eSIM, AI, plan changes and support tickets, in the same design as the panel. |
-
 ## Compared with MagnusBilling 8
 
 MagnusBilling is a popular open-source billing switch. This is how version 8, as shipped, compares.
@@ -103,22 +81,10 @@ MagnusBilling is a popular open-source billing switch. This is how version 8, as
 MagnusBilling 8 is still ahead on calling cards and PIN sign-in, IVR and queues on numbers, a trunk group per SIP account,
 and running several call servers.
 
-## Screenshots
-
-| | |
-|---|---|
-| <img src="docs/screenshots/signin.png" alt="Staff sign-in page" width="440"><br>**Sign-in** | <img src="docs/screenshots/portal.png" alt="Customer portal home with balance, calls and plan" width="440"><br>**Customer portal** |
-| <img src="docs/screenshots/trunks.png" alt="Trunks list with live registration and far-end status" width="440"><br>**Trunks with live status** | <img src="docs/screenshots/customers.png" alt="Customers list with balances and actions" width="440"><br>**Customers** |
-| <img src="docs/screenshots/dialer.png" alt="Web Dialer keypad in the browser" width="440"><br>**Web Dialer** | <img src="docs/screenshots/numbers.png" alt="Numbers overview with revenue, calls and top customers" width="440"><br>**Numbers** |
-| <img src="docs/screenshots/reports.png" alt="Summary report with calls, answer rate, revenue, cost and profit per day" width="440"><br>**Reports** | <img src="docs/screenshots/dashboard.png" alt="Staff dashboard" width="440"><br>**Dashboard** |
-
-Screenshots use demo data.
-
 ## The Any Call API key
 
-The switch takes calls only while a valid Any Call API key is connected (Settings > Default provider).
-It checks the key every 5 minutes. A wrong or revoked key stops calls at once; if Any Call cannot be
-reached, calls carry on for 6 hours. The same key loads SMS prices and eSIM plans.
+Create a key in your Any Call account and connect it in Settings > Default provider. The same key
+also loads SMS prices and eSIM plans.
 
 ## Built with
 
