@@ -1,0 +1,33 @@
+# Build output
+/core/anycall-switch
+/anycall-switch
+*.test
+*.out
+
+# Local tools and private working files (never published)
+/toolchain/
+/internal-notes/
+/screenshots*/
+/devbox.sh
+/FEATURE_MAP.md
+/MB8_SCREEN_MATCH.md
+
+# Secrets and server files
+.env
+*.env
+*.pem
+*.key
+*.crt
+*.p12
+*.sqlite
+*.db
+
+# Backups, logs and editor files
+*.bak
+*.orig
+*.old
+*.log
+*~
+.DS_Store
+.idea/
+.vscode/

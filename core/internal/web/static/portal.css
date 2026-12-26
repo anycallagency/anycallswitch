@@ -1,0 +1,142 @@
+/* Customer portal styles. Owned by the portal module.
+   The shell uses the Any Call classes of app.css (rail, nav-group, schip, hsearch, pagetabs, ktile);
+   this file adds what only the portal pages need. */
+
+.portal .profile { text-decoration: none; }
+.portal .page-head h1 .ph-badges { display: inline-flex; gap: 6px; }
+.portal .page-head h1 .ph-badges:empty { display: none; }
+.portal .page-head .actions:empty { display: none; }
+.ac-announce:empty { display: none; }
+.ac-announce { margin: 0 0 12px; display: grid; gap: 8px; }
+
+/* small words */
+.faint { color: var(--faint); }
+.block { display: block; }
+.pad { padding: 10px 14px; margin: 0; }
+.gap-l { margin-left: 8px; }
+.na { color: var(--faint); font-size: 12px; font-family: var(--font); font-weight: 400; letter-spacing: 0; cursor: help; }
+.loading { opacity: .55; transition: opacity .15s; }
+
+/* alerts above a page, Any Call AccountAlerts */
+.ac-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 9px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel-2); font-size: 12.5px; color: var(--ink); }
+.ac-alert b { font-weight: 600; }
+.ac-alert.err { background: var(--bad-soft); border-color: var(--bad-line, var(--line)); }
+.ac-alert.err b { color: var(--bad); }
+.ac-alert.warn { background: var(--warn-soft, var(--accent-soft)); border-color: var(--warn-line, var(--accent-line)); }
+.ac-alert.warn b { color: var(--warn, var(--accent)); }
+.ac-alert.info { background: var(--info-soft, var(--panel-2)); border-color: var(--info-line, var(--line)); }
+
+/* figure grid inside a card: Today, This month, All time */
+.ac-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; padding: 12px 14px; }
+.ac-stats small { display: block; font-size: 10px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
+.ac-stats b { display: block; margin-top: 3px; font: 500 15px var(--mono); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-note { margin: -4px 2px 0; font-size: 11px; color: var(--muted); line-height: 1.6; }
+
+/* list pages: toolbar inside the card */
+.ac-list .ac-toolbar { margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ac-list .table-wrap { max-height: calc(100vh - 330px); }
+.portal .pager { display: flex; align-items: center; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.portal .pager .spacer { flex: 1; }
+.portal .kgrid + .card, .portal .kgrid + .ac-list { margin-top: 12px; }
+
+/* ways to pay on Payment Info */
+.ac-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.ac-way { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; align-content: start; background: var(--panel-2); }
+.ac-way small { color: var(--faint); font-size: 11px; }
+.ac-way p { margin: 0; }
+.ac-way .btn { justify-self: start; }
+
+/* Balance: the wide current-balance tile */
+.portal .ktile.kwide { grid-column: span 2; }
+.portal .ktile .k-act { margin-top: 2px; }
+.ac-way-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* My plan: header line with badges and the plan prefix */
+.ac-plan-pick { align-items: center; }
+.ac-plan-pick select { max-width: 280px; }
+.ac-planhead { display: grid; gap: 8px; }
+.ac-planline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ac-planline h2 { margin: 0; font-size: var(--fs-title, 19px); font-weight: 600; }
+.ac-planline .spacer { flex: 1; }
+.ac-prefix { display: inline-flex; align-items: center; gap: 6px; }
+.ac-prefix small { font-size: var(--fs-micro, 10px); font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
+.ac-prefix code { padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); }
+.ac-planhead .ac-stats { padding: 4px 0 0; }
+
+/* Change plan: current plan, then plan cards grouped by destination */
+.ac-current { display: grid; gap: 6px; justify-items: start; }
+.ac-current-name { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.ac-planfacts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; }
+.ac-planfacts small { font: 600 10px var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--faint); }
+.ac-plans-groups { display: grid; gap: 14px; }
+.ac-plan-group { display: grid; gap: 8px; }
+.ac-plan-group .fsec .tab-n { font-style: normal; margin-left: 4px; color: var(--muted); }
+.ac-plan { padding: 12px 14px; display: grid; gap: 6px; align-content: start; }
+.ac-plan-top { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.ac-plan-name { font-size: 14px; }
+.ac-plan-foot { display: flex; gap: 8px; margin-top: 4px; }
+.ac-plan-foot .wide { flex: 1; }
+
+/* plans */
+.ac-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.ac-plan .toolbar { margin: 0; border-top: 1px solid var(--line); }
+.ac-plan-tabs > .tabs { margin-bottom: 12px; }
+.portal .methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+
+/* header: the status chips stay until phone width */
+@media (max-width: 1100px) { .portal .profile span { display: none; } }
+@media (max-width: 640px) {
+  .portal .pstatus .schip:first-child { display: none; }
+  .portal .mobile-brand b { display: none; }
+  .portal .page-head h1 { font-size: 17px; }
+}
+
+/* tables become cards on a phone, as Any Call's list pages do */
+@media (max-width: 640px) {
+  .cards.table-wrap { max-height: none; overflow: visible; }
+  .cards table, .cards tbody, .cards tr, .cards td { display: block; width: 100%; }
+  .cards thead { display: none; }
+  .cards tbody tr { border-bottom: 1px solid var(--line); padding: 8px 12px; }
+  .cards tbody tr:last-child { border-bottom: 0; }
+  .cards td { border: 0; padding: 3px 0; text-align: right; overflow-wrap: anywhere; }
+  .cards td::after { content: ""; display: table; clear: both; }
+  .cards td::before { content: attr(data-label); float: left; margin-right: 12px; padding-top: 2px; font-size: 10px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); text-align: left; }
+  .cards td[data-label=""]::before { content: none; }
+  .cards td .block { display: block; text-align: right; }
+  .cards td { white-space: normal; }
+  .cards .row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
+  .ac-list .ac-toolbar input[type=date] { flex: 1 1 130px; }
+  .ac-list .ac-toolbar .facets { width: 100%; }
+  .portal .ktile.kwide { grid-column: auto; }
+  .ac-planline .spacer { display: none; }
+}
+
+/* phase 2: Any Call customer shell and kit pages */
+.rail .brand .brand-logo { width: 30px; height: 30px; object-fit: contain; flex: none; }
+.ac-alerts { display: grid; gap: 8px; }
+.ac-alerts .ac-alert { align-items: flex-start; }
+.ac-alert .ac-alert-t { margin-top: 2px; font-size: var(--fs-meta, 11.5px); color: var(--muted); }
+.kv { display: grid; padding: 4px 14px; }
+.kv-row { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body, 13px); }
+.kv-row:last-child { border-bottom: 0; }
+.kv-row > span { color: var(--muted); }
+.kv-row > b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.ac-narrow { max-width: 460px; width: 100%; }
+.form.one { grid-template-columns: 1fr; }
+.card-head.flat { padding: 0 0 10px; border: 0; }
+.portal .kstrip .ktile.kwide { grid-column: span 2; }
+.portal .ktile .k-act { margin-top: 4px; }
+@media (max-width: 640px) {
+  .portal .kstrip .ktile.kwide { grid-column: auto; }
+}
+/* Security: the "Use the Any Call app" card's QR code */
+.app-qr { width: 168px; height: 168px; image-rendering: pixelated; }
+
+/* crypto top-up address on Payment Info */
+.crypto-way { display: grid; gap: 10px; }
+.crypto-net { font-size: 13px; padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--led) 45%, var(--line)); background: color-mix(in srgb, var(--led) 8%, transparent); }
+.crypto-row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.crypto-qr { width: 132px; height: 132px; background: #fff; border-radius: 8px; padding: 6px; flex: none; }
+.crypto-txt { display: grid; gap: 6px; min-width: 0; flex: 1 1 200px; justify-items: start; }
+.crypto-addr { display: block; max-width: 100%; overflow-wrap: anywhere; word-break: break-all; font-size: 12.5px; padding: 6px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); user-select: all; }

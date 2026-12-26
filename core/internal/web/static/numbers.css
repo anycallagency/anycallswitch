@@ -1,0 +1,65 @@
+/* Numbers: panel pages (Overview, Inventory, Provider, Custom pricing, KYC Review) and the portal number pages.
+   Colours come from app.css variables only. */
+.faint { color: var(--faint); }
+.nm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.nm-toolbar .spacer { flex: 1; }
+.nm-sub { margin: 0; font-size: 13px; max-width: 80ch; }
+.nm-title { margin: 0; font-size: 18px; font-weight: 650; }
+.nm-two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+.two > .card { min-width: 0; }
+.card-head .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.nm-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 14px 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 12.5px; color: var(--muted); }
+.nm-strip b { color: var(--ink); }
+.nm-flags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nm-wrap { max-width: 260px; white-space: normal; overflow-wrap: anywhere; }
+.nm-docs { display: grid; gap: 3px; margin-top: 6px; }
+.nm-docs a { font-size: 12px; color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.nm-docs a:hover { text-decoration: underline; }
+.nm-docs svg { width: 12px; height: 12px; vertical-align: -2px; }
+.nm-paste { width: 100%; min-height: 110px; font-family: var(--mono); margin-bottom: 8px; }
+
+/* profit chart */
+.nm-chart { display: block; width: 100%; height: 250px; }
+.nm-chart .nm-grid { stroke: var(--line); stroke-width: 1; }
+.nm-chart .nm-cost { fill: var(--muted); opacity: .55; }
+.nm-chart .nm-profit { fill: var(--good); }
+.nm-chart .nm-axis { fill: var(--faint); font-size: 10px; font-family: var(--mono); }
+.legend i.nm-sw-profit { background: var(--good); }
+.legend i.nm-sw-cost { background: var(--muted); opacity: .55; }
+
+/* portal: My Numbers, Buy Number, KYC */
+.pn-kyc { display: grid; gap: 10px; padding: 14px 16px; }
+.pn-kyc p { margin: 0; font-size: 13px; color: var(--muted); }
+.pn-docs { display: grid; gap: 6px; }
+.pn-doc { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.pn-doc a { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.pn-doc .spacer { flex: 1; }
+.pn-drop { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px; border: 1px dashed var(--line-2); border-radius: 8px; color: var(--muted); font-size: 13px; cursor: pointer; background: transparent; font: inherit; width: 100%; }
+.pn-drop:hover { border-color: var(--accent); color: var(--ink); }
+.pn-drop svg { width: 16px; height: 16px; }
+.pn-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pn-filters select, .pn-filters input[type="search"] { max-width: 220px; }
+
+@media (max-width: 900px) {
+  .two, .nm-two { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .nm-toolbar .spacer { display: none; }
+  .nm-sub { flex-basis: 100%; }
+  .pn-filters select, .pn-filters input[type="search"] { max-width: none; flex: 1 1 140px; }
+}
+
+/* the dashboard period sits in the page head as the kit's Filters button; its pill shows under it */
+.nm-period { flex: none; }
+.nm-period .tbar { padding: 0; border: 0; background: none; }
+.card-head > div:first-child { min-width: 0; }
+
+/* section heading above a list card */
+.nm-sec { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 6px 0 -4px; }
+.nm-sec h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.nm-sec p { margin: 0; max-width: 90ch; }
+/* KYC business cell: name, details, contact, then one line per document */
+.nm-biz { display: grid; gap: 2px; min-width: 200px; }
+.nm-doc { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
+.nm-doc:hover { text-decoration: underline; }
+.nm-doc svg { width: 12px; height: 12px; flex: none; }

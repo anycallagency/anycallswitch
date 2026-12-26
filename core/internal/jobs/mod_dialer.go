@@ -1,0 +1,38 @@
+package jobs
+
+import (
+	"context"
+	"time"
+
+	"anycall-switch/internal/anycall"
+	"anycall-switch/internal/dialer"
+)
+
+// ModDialer runs once per job tick for the dialer module: it removes browser lines of
+// disabled SIP accounts, renews AI plans and, every five minutes, copies AI agent calls from ElevenLabs
+// and charges the finished ones.
+func (r *Runner) ModDialer(ctx context.Context, now time.Time, set map[string]string) error {
+	if _, err := dialer.CleanWebLines(ctx, r.DB); err != nil {
+		return err
+	}
+	// AI plans: monthly fees that are due, and paused plans whose wallet now covers the fee
+	if _, _, err := dialer.RenewPlans(ctx, r.DB, now); err != nil {
+		return err
+	}
+	if set["ai_provider"] == "off" || now.Minute()%5 != 0 {
+		return nil
+	}
+	sctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+	defer cancel()
+	var err error
+	if set["elevenlabs_api_key"] != "" {
+		_, err = dialer.SyncAICalls(sctx, r.DB, dialer.NewElevenLabs(set), now)
+	}
+	// agents kept at Any Call (AI provider "Any Call"): their calls come from the account's AI call log
+	if set["anycall_api_key"] != "" {
+		if _, e := dialer.SyncAnyCallAI(sctx, r.DB, anycall.New(set["anycall_api_url"], set["anycall_api_key"]), now); e != nil && err == nil {
+			err = e
+		}
+	}
+	return err
+}

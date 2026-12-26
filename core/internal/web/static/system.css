@@ -1,0 +1,191 @@
+/* System module: tickets, announcements, promotions, branding, mail, templates, lead promo, Telegram, recordings, events, access. */
+
+input.sys-num[type=number] { width: 110px; flex: none; }
+input.sys-date[type=date] { width: 170px; flex: none; }
+.sys-card .form > * { align-self: start; }
+
+.sys-card { margin-bottom: 16px; }
+.sys-card .card-head p.sys-sub { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+.sys-two { align-items: start; margin-bottom: 0; }
+.sys-two > * { min-width: 0; }
+.sys-block { display: block; }
+.sys-wrap { flex-wrap: wrap; }
+.sys-gap { margin-top: 12px; }
+.sys-inline { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.sys-inline .form { flex: 1; min-width: 240px; }
+
+.badge.info { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
+.sys-copy { display: block; font-size: 11.5px; margin-top: 2px; }
+.chip { border: 1px solid var(--line-2); background: var(--panel); border-radius: 7px; padding: 2px 8px; font-size: 12px; font-family: var(--mono); cursor: pointer; color: var(--muted); }
+.chip:hover { color: var(--ink); border-color: var(--faint); }
+.chip-filters .chip { font-family: inherit; font-size: 12.5px; padding: 4px 10px; }
+.chip-filters .chip.on { color: var(--ink); background: var(--hover); border-color: var(--faint); }
+
+/* switch */
+.sys-switch { position: relative; width: 38px; height: 22px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel-2); cursor: pointer; padding: 0; flex: none; }
+.sys-switch i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+.sys-switch.on { background: var(--accent); border-color: var(--accent); }
+.sys-switch.on i { left: 18px; background: #fff; }
+.sys-switch:disabled { opacity: .55; cursor: not-allowed; }
+.sys-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.sys-toggle-row:last-child { border-bottom: 0; }
+
+/* tickets */
+.sys-new { margin-left: 6px; font-size: 11px; font-weight: 650; color: var(--accent); }
+.sys-calls { display: grid; gap: 4px; }
+.msg.sys-internal { border-style: dashed; border-color: color-mix(in srgb, var(--led) 55%, var(--line)); background: color-mix(in srgb, var(--led) 8%, var(--panel-2)); }
+.msg.sys-system { justify-self: center; max-width: 100%; background: transparent; border-style: dotted; font-size: 12.5px; color: var(--muted); }
+.sys-reply { border-top: 1px solid var(--line); padding-top: 12px; }
+.sys-reply textarea { width: 100%; min-height: 90px; }
+
+/* announcements */
+.announce .sys-link { color: var(--accent); font-weight: 600; font-size: 13px; }
+
+/* branding */
+.sys-swatch { display: inline-block; width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line-2); margin-top: 6px; }
+.sys-upload { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.sys-upload:last-child { border-bottom: 0; }
+.sys-upload p { margin: 2px 0 8px; }
+.sys-upload-img { width: 120px; height: 64px; border: 1px dashed var(--line-2); border-radius: 8px; display: grid; place-items: center; background: var(--panel-2); flex: none; overflow: hidden; }
+.sys-upload-img.small { width: 64px; }
+.sys-upload-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* email templates */
+.sys-tpl-body { font-family: var(--mono); font-size: 12.5px; min-height: 260px; width: 100%; }
+.sys-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 12px; }
+.sys-test { display: flex; gap: 10px; align-items: flex-end; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.sys-test .field { flex: 1; margin: 0; }
+.sys-preview { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); overflow: hidden; }
+.sys-preview-subj { padding: 10px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
+.sys-preview-subj small { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
+.sys-preview pre { margin: 0; padding: 14px; white-space: pre-wrap; font-family: inherit; font-size: 13.5px; line-height: 1.55; }
+.sys-preview > p { padding: 0 14px 10px; margin: 0; }
+
+/* telegram */
+.sys-botrow { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; background: var(--panel-2); }
+.sys-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); flex: none; }
+.sys-dot.on { background: var(--good); box-shadow: 0 0 8px color-mix(in srgb, var(--good) 55%, transparent); }
+
+/* recordings */
+.sys-audio { display: block; margin-top: 8px; width: 260px; height: 32px; }
+
+/* access matrix */
+.sys-matrix { overflow-x: auto; }
+.sys-matrix table { width: 100%; }
+.sys-matrix th.c, .sys-matrix td.c { text-align: center; }
+.sys-matrix th small { font-weight: 500; }
+.sys-matrix td:first-child { white-space: nowrap; }
+
+/* customer portal: support and news */
+.psys-news { display: grid; gap: 10px; margin-bottom: 16px; }
+.psys-news .announce { margin: 0; position: relative; padding-right: 90px; }
+.psys-news .announce a { color: var(--accent); font-weight: 600; font-size: 13px; }
+.psys-news .announce .psys-dismiss { position: absolute; top: 10px; right: 10px; }
+.psys-new-badge { font-size: 10.5px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
+.psys-promo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.psys-promo input { width: 200px; text-transform: uppercase; }
+
+@media (max-width: 900px) {
+    .sys-test { flex-direction: column; align-items: stretch; }
+}
+.sys-card .field > small { display: block; margin-bottom: 10px; }
+
+/* Phase 2: kit pieces */
+.sys-two { gap: 16px; }
+.sys-two > div > .card + .card { margin-top: 16px; }
+.sys-cols { gap: 16px; margin-bottom: 16px; align-items: start; }
+.sys-cols > .card { margin-bottom: 0; }
+.sys-foot { margin: 4px 0 12px; }
+.sys-strip { display: flex; gap: 8px; align-items: center; padding: 8px 12px; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl, 8px); background: var(--panel-2); font-size: 13px; }
+.sys-kv { margin-top: 12px; }
+.sys-out { margin-top: 10px; }
+.sys-out p { margin: 0 0 4px; }
+.sys-checks { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 0 4px; }
+.sys-num-cell { display: inline-flex; gap: 6px; align-items: center; }
+.sys-num-cell svg { width: 13px; height: 13px; color: var(--faint); }
+.sys-call { font-size: 12.5px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.sys-call .bad { color: var(--bad); }
+.sys-pin { font-size: 12px; }
+.sys-danger { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.sys-danger .card-head h2 { color: var(--bad); }
+input.sys-amount { width: 140px; }
+.sys-addrow { display: flex; gap: 6px; align-items: center; }
+.sys-addrow input { width: 220px; }
+.sys-seg { margin-bottom: 12px; }
+.kchip[aria-pressed=true] { color: var(--ink); border-color: var(--accent-line); background: var(--accent-soft); }
+
+/* option cards (audience, problem scope) */
+.sys-optcards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.sys-optcards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sys-optcard { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl, 8px); background: var(--panel-2); cursor: pointer; }
+.sys-optcard:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); }
+.sys-optcard input { margin-top: 3px; flex: none; width: auto; }
+.sys-optcard b { display: block; font-size: 13px; }
+.sys-optcard small { display: block; color: var(--muted); font-size: 12px; }
+
+/* announcements */
+.sys-ann .announce { margin: 0; }
+.sys-ann-img { display: block; max-width: 100%; max-height: 160px; border-radius: 8px; margin-bottom: 8px; object-fit: cover; }
+.sys-imgrow { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.sys-imgrow small { flex-basis: 100%; }
+
+/* branding assets */
+.sys-asset { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.sys-asset:last-child { border-bottom: 0; }
+.sys-asset-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.sys-asset-head p { margin: 2px 0 0; }
+.sys-asset .sys-upload { border-bottom: 0; padding-bottom: 0; }
+.sys-upload-ctl { display: grid; gap: 8px; }
+
+/* mail servers */
+.sys-srvlist { display: grid; gap: 8px; margin-bottom: 8px; }
+.sys-srv { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-ctl, 8px); background: var(--panel-2); cursor: pointer; }
+.sys-srv:hover { border-color: var(--line-2); }
+.sys-srv.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.sys-srv-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line-2); font-size: 11.5px; flex: none; }
+.sys-srv-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.sys-srv-main > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sys-dot.bad { background: var(--bad); box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 55%, transparent); }
+
+/* lead promo progress */
+.sys-progress { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.sys-progress > div { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-ctl, 8px); }
+.sys-progress small { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.sys-meter { height: 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
+.sys-meter-bar { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+
+/* customer portal ticket form */
+.psys-samples { display: grid; gap: 8px; margin-bottom: 8px; }
+.psys-sample { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 8px; }
+.psys-desc { margin-top: 12px; display: grid; gap: 6px; }
+.psys-desc textarea { width: 100%; }
+.psys-steps { margin: 0; padding-left: 18px; display: grid; gap: 8px; color: var(--muted); font-size: 13px; }
+.psys-news .announce.with-img .sys-ann-img { max-height: 120px; }
+
+@media (max-width: 900px) {
+  .sys-optcards, .sys-optcards.three { grid-template-columns: 1fr; }
+  .sys-progress { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .psys-sample { grid-template-columns: 1fr; }
+}
+.sys-upload { flex-wrap: wrap; }
+.sys-upload-ctl { flex: 1; min-width: 0; }
+.sys-upload-ctl input[type=file] { max-width: 100%; }
+@media (max-width: 640px) {
+  .sys-upload { flex-direction: column; align-items: stretch; }
+  .sys-upload-ctl input[type=file] { width: 100%; }
+  .sys-upload-ctl .row-actions { flex-wrap: wrap; }
+}
+/* ticket thread: small inline lock, one-line header, notes as wide as other messages */
+.thread .msg:not(.sys-system) { width: 86%; }
+.msg header { flex-wrap: nowrap; align-items: center; white-space: nowrap; overflow: hidden; }
+.msg header > .mono { margin-left: auto; }
+.sys-lock { display: inline-flex; flex: none; }
+.sys-lock svg, .msg header svg { width: 12px; height: 12px; flex: none; }
+/* ticket head: assignee, priority, status in one row on the right */
+.sys-head-sel { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.sys-head-sel select { width: auto; min-width: 150px; flex: none; }
+.sys-head-sel .pk { width: auto; min-width: 180px; flex: none; }
+@media (max-width: 640px) { .thread .msg:not(.sys-system) { width: 100%; } .sys-head-sel select, .sys-head-sel .pk { flex: 1; min-width: 0; } }

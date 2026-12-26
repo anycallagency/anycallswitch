@@ -1,0 +1,43 @@
+/* Security module: lists, groups, pools, account security, failed / blocked calls.
+   Layout only; colours and type come from app.css variables and the kit's components. */
+.sec { display: grid; gap: 14px; }
+.sec > * { min-width: 0; }
+.sec-faint { color: var(--faint); }
+.sec-sub { display: block; color: var(--faint); font-size: 11.5px; font-family: var(--font, inherit); font-weight: 400; }
+.sec-break { word-break: break-all; }
+.sec-pad { padding: 14px 16px; }
+.sec-gap { margin-left: 6px; }
+.sec-np { margin: -4px 0 4px; }
+.sec-lbl { font-size: 10px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.sec-cols { display: block; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-ctl, 6px); background: var(--panel-2); font-size: 12px; }
+.sec-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.sec-cause { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: 380px; }
+
+/* sheet section heading with a button on the right */
+.fsec.sec-row .btn { margin-left: 8px; }
+.fsec.sec-row .btn { letter-spacing: 0; text-transform: none; }
+
+/* import sheet */
+.sec-imp-out { display: grid; gap: 10px; }
+.sec-imp-out .kstrip { margin: 0; }
+
+/* Account Security overview */
+.sec-next { display: grid; gap: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sec-next-i { display: grid; gap: 4px; align-content: start; padding: 13px 16px; text-decoration: none; color: inherit; border-right: 1px solid var(--line); font-size: 12.5px; }
+.sec-next-i:last-child { border-right: 0; }
+.sec-next-i:hover { background: var(--panel-2); }
+.sec-next-i b { color: var(--accent); font-size: 13px; font-weight: 600; }
+.sec-sect { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.sec-sect h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.sec-sect .muted { font-size: 12px; }
+
+@media (max-width: 900px) {
+  .sec-next { grid-template-columns: 1fr; }
+  .sec-next-i { border-right: 0; border-bottom: 1px solid var(--line); }
+  .sec-next-i:last-child { border-bottom: 0; }
+}
+
+/* Enforcement overrides in the narrow sheet: who on one line, what changes under it */
+.sec-ov-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.sec-ov-what { display: inline-flex; flex-direction: column; gap: 2px; }
+.sec-ov-what small { color: var(--faint); font-size: var(--fs-meta); }
