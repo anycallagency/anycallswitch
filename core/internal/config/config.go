@@ -14,12 +14,14 @@ type Config struct {
 	AGIListen string // FastAGI for Asterisk, default 127.0.0.1:4573
 	// TrustProxy: the panel sits behind nginx on this machine for HTTPS (ANYCALL_TRUST_PROXY=1).
 	TrustProxy bool
-	PanelDir   string // optional: serve the panel from disk (development)
-	DataDir    string // backups and payment receipts
-	AMIAddr    string // Asterisk manager, default 127.0.0.1:5038
-	AMIUser    string
-	AMISecret  string
-	Fail2ban   string // command used to list and lift bans
+	// PublicIP is the address SIP clients reach this switch on (ANYCALL_PUBLIC_IP, written by the installer).
+	PublicIP  string
+	PanelDir  string // optional: serve the panel from disk (development)
+	DataDir   string // backups and payment receipts
+	AMIAddr   string // Asterisk manager, default 127.0.0.1:5038
+	AMIUser   string
+	AMISecret string
+	Fail2ban  string // command used to list and lift bans
 	// Provider addresses; change only to point at test servers.
 	StripeAPI, PayPalAPI, TelegramAPI string
 }
@@ -64,5 +66,6 @@ func Load(path string) Config {
 		PayPalAPI:   get("ANYCALL_PAYPAL_API", ""),
 		TelegramAPI: get("ANYCALL_TELEGRAM_API", "https://api.telegram.org"),
 		TrustProxy:  get("ANYCALL_TRUST_PROXY", "") == "1",
+		PublicIP:    get("ANYCALL_PUBLIC_IP", ""),
 	}
 }

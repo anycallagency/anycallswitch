@@ -247,10 +247,7 @@ func (a *API) portalSIP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	set, _ := store.Settings(r.Context(), a.DB)
-	host := strings.TrimPrefix(strings.TrimPrefix(set["portal_url"], "https://"), "http://")
-	if host == "" {
-		host, _, _ = strings.Cut(r.Host, ":")
-	}
+	host := sipPublicHost(r, set)
 	out := []map[string]any{}
 	for rows.Next() {
 		var user, alias, secret, auth, ip, cli, tech, status string
@@ -388,7 +385,7 @@ func (a *API) baseURL(r *http.Request) string {
 		return strings.TrimRight(u, "/")
 	}
 	scheme := "http"
-	if r.TLS != nil {
+	if isHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host

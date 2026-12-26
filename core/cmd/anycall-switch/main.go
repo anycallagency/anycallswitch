@@ -129,6 +129,7 @@ func main() {
 	a := api.New(db, eng, version)
 	a.AMI, a.Notify, a.Backups, a.Jobs = manager, sender, backups, runner
 	a.DataDir, a.Fail2ban = cfg.DataDir, cfg.Fail2ban
+	anycall.SetPublicIP(cfg.PublicIP)
 	api.SetTrustProxy(cfg.TrustProxy)
 	a.StripeAPI, a.PayPalAPI = cfg.StripeAPI, cfg.PayPalAPI
 

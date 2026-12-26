@@ -278,6 +278,7 @@ func (a *API) resources() []*resource {
 			Fields: []field{
 				{Name: "name", Kind: kStr, Required: true, Max: 80},
 				{Name: "company", Kind: kStr, Max: 120},
+				{Name: "provider_id", Kind: kInt, Filter: true},
 				{Name: "host", Kind: kStr, Required: true, Max: 255},
 				{Name: "port", Kind: kInt},
 				{Name: "transport", Kind: kEnum, Enum: []string{"udp", "tcp"}},
@@ -597,6 +598,7 @@ func (a *API) Handler(panel fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/carriers/{id}/import", g("carriers", a.importRates("carrier_rates", "carrier_id", false)))
 	mux.HandleFunc("POST /api/carriers/{id}/topup", g("carriers", a.carrierTopup))
 	mux.HandleFunc("GET /api/carriers/{id}/ledger", g("carriers", a.carrierLedger))
+	mux.HandleFunc("GET /api/carriers-live", g("carriers", a.carriersLive))
 	// numbers
 	mux.HandleFunc("GET /api/dashboard", g("dashboard", a.dashboard))
 	mux.HandleFunc("GET /api/dashboard/volume", g("dashboard", a.dashVolume))

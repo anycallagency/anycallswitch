@@ -1858,11 +1858,23 @@ async function pageCarriers(root) {
   state.head?.setBadges?.(h("span", { class: "badge warn nodot" }, "Rewrites the phone configuration on save"));
   if (ed) state.head?.setRight?.(h("button", { class: "btn primary", type: "button", onclick: () => editCarrier(null, () => reload()) }, icon("plus"), "Add trunk"));
   const provOf = {};
-  const auth = (r) => (r.register ? "REG" : r.username ? "AUTH" : "IP");
+  let live = { available: false, trunks: {} };
+  const auth = (r) => (r.username ? "AUTH" : "IP");
+  const lv = (r) => live.trunks[String(r.id)] || {};
+  // Registration: what Asterisk says now. IP trunks never register (they are trusted by address).
+  const regState = (r) => {
+    if (!r.register) return auth(r) === "IP" ? "ip" : "none";
+    if (!live.available) return "unknown";
+    const s = lv(r).registration || "";
+    return s === "Registered" ? "ok" : s ? "fail" : "unknown";
+  };
+  const farState = (r) => { const s = lv(r).far_end; return !live.available || !s ? "unknown" : s === "Avail" ? "ok" : s === "Unavail" || s === "Unreachable" ? "fail" : "nq"; };
+  const attention = (r) => r.status === "active" && (regState(r) === "fail" || farState(r) === "fail");
   const reload = await localList(root, {
     key: "carriers", searchHint: "Search name, provider or host",
     fetch: async () => {
-      const [res, pv] = await Promise.all([GET("carriers?limit=500"), GET("providers-view").catch(() => null)]);
+      const [res, pv, lvRes] = await Promise.all([GET("carriers?limit=500"), GET("providers-view").catch(() => null), GET("carriers-live").catch(() => null)]);
+      live = lvRes && lvRes.trunks ? lvRes : { available: false, trunks: {} };
       const rows = res.rows || [];
       const provs = (pv && (pv.rows || pv.providers)) || [];
       for (const k of Object.keys(provOf)) delete provOf[k];
@@ -1873,29 +1885,50 @@ async function pageCarriers(root) {
     },
     onData: (rows) => {
       const on = rows.filter((r) => r.status === "active").length;
+      const regd = rows.filter((r) => regState(r) === "ok").length;
+      const att = rows.filter(attention).length;
       strip.replaceChildren(
         ktile("Trunks", fmtInt(rows.length), { sub: `${fmtInt(on)} enabled` }),
-        ktile("Registering", fmtInt(rows.filter((r) => r.register).length), { sub: "sign in to the carrier" }),
-        ktile("Low balance", fmtInt(rows.filter((r) => Number(r.balance) <= 0 && r.stop_at_zero).length), { sub: "stopped at zero", tone: rows.some((r) => Number(r.balance) <= 0 && r.stop_at_zero) ? "warn" : "" }),
+        ktile("Registered", fmtInt(regd), { sub: live.available ? "carrier accepted" : "status unavailable" }),
+        ktile("Needs attention", fmtInt(att), { sub: "registration failing or carrier unreachable", tone: att ? "warn" : "" }),
         ktile("IP-based", fmtInt(rows.filter((r) => auth(r) === "IP").length), { sub: "never register" }));
     },
     chips: [
       { label: "Enabled", group: "Status", test: (r) => r.status === "active" }, { label: "Disabled", group: "Status", test: (r) => r.status !== "active" },
-      { label: "Registering", group: "Sign-in", test: (r) => !!r.register }, { label: "IP-based", group: "Sign-in", test: (r) => auth(r) === "IP" },
+      { label: "Registered", group: "Registration", test: (r) => regState(r) === "ok" },
+      { label: "Registration failing", group: "Registration", test: (r) => regState(r) === "fail" },
+      { label: "Needs attention", group: "Registration", test: attention },
     ],
     search: (r) => `${r.name} ${r.company || ""} ${r.host} ${provOf[r.id] || ""}`,
     columns: [
-      { label: "Trunk", key: "name", render: (r) => r.name },
+      { label: "Trunk", key: "name", render: (r) => h("div", { class: "cell-2" }, h("b", {}, r.name), r.company ? h("span", { class: "faint small" }, r.company) : null) },
       { label: "Auth", key: "auth", render: (r) => h("span", { class: "badge nodot" }, auth(r)) },
-      { label: "Provider", key: "provider", render: (r) => (provOf[r.id] ? h("b", {}, provOf[r.id]) : h("span", { class: "faint" }, "—")) },
-      { label: "Host", key: "host", render: (r) => mono(`${r.host}:${r.port}`) },
+      { label: "Provider", key: "provider", render: (r) => (provOf[r.id] ? h("span", { class: "badge info nodot" }, provOf[r.id]) : h("span", { class: "faint", title: "No provider is set, so this trunk's costs are not grouped under one." }, "—")) },
+      { label: "Host", key: "host", render: (r) => mono(`${r.host}:${r.port || 5060}`) },
       { label: "Transport", key: "transport", render: (r) => String(r.transport || "udp").toUpperCase() },
-      { label: "Prefix", key: "tech_prefix", render: (r) => (r.tech_prefix ? mono("+" + r.tech_prefix) : h("span", { class: "faint" }, "—")) },
-      { label: "Balance", key: "balance", num: true, render: (r) => h("span", { class: Number(r.balance) < 0 ? "bad" : "" }, fmtMoney(r.balance)) },
+      { label: "Registration", key: "registration", render: (r) => {
+        const st = regState(r), d = lv(r);
+        if (st === "ip") return h("span", { class: "badge nodot" }, "IP auth");
+        if (st === "none") return h("span", { class: "badge nodot", title: "This trunk has a login but does not register. Turn on Register with the carrier if they ask for it." }, "Does not register");
+        if (st === "unknown") return h("span", { class: "badge nodot", title: live.available ? "Asterisk has not reported this registration yet." : "The phone system is not answering, so the state can't be read." }, "Unknown");
+        return h("span", { class: "badge " + (st === "ok" ? "ok" : "err"), title: d.registration_detail || "" }, d.registration || "Failing");
+      } },
+      { label: "Far end", key: "far_end", render: (r) => {
+        const st = farState(r), d = lv(r);
+        if (st === "unknown") return h("span", { class: "faint", title: "Set Check carrier every (seconds) to watch this trunk." }, "—");
+        if (st === "nq") return h("span", { class: "badge nodot", title: "Checking is off for this trunk. Set Check carrier every (seconds) to watch it." }, "Not checked");
+        return h("div", { class: "cell-2" }, h("span", { class: "badge " + (st === "ok" ? "ok" : "err") }, st === "ok" ? "Avail" : "Unreachable"),
+          st === "ok" && d.rtt_ms ? h("span", { class: "faint small mono" }, `${Math.round(d.rtt_ms)} ms`) : null);
+      } },
+      { label: "Prefix in/out", key: "tech_prefix", render: (r) => {
+        const parts = [r.strip_digits ? `−${r.strip_digits}` : "", r.tech_prefix ? `+${r.tech_prefix}` : ""].filter(Boolean);
+        return parts.length ? mono(parts.join(" ")) : h("span", { class: "faint" }, "—");
+      } },
       { label: "Concurrent", key: "max_channels", num: true, render: (r) => (r.max_channels ? fmtInt(r.max_channels) : "Unlimited") },
+      { label: "Balance", key: "balance", num: true, render: (r) => h("span", { class: Number(r.balance) < 0 ? "bad" : "" }, fmtMoney(r.balance)) },
       { label: "Status", key: "status", render: (r) => statusBadge(r.status, r.status === "active" ? "Active" : "Disabled") },
     ],
-    footNote: "Registration and reachability are checked live on the trunk's page.",
+    footNote: "Registration and Far end are read live from the phone system on each load, not stored.",
     emptyTitle: "No trunks yet.", emptyText: "Add the carrier that will carry your calls.",
     onRow: (r, load) => editCarrier(r, load),
     rowMenu: (r, load) => [
@@ -1917,42 +1950,61 @@ const rateFields = (withFree, withGroup) => [
   withGroup ? { name: "route_group_id", label: "Route group for this prefix", type: "select", int: true, options: opts(state.lk.route_groups, "Same as the plan") } : null,
   withGroup ? { name: "status", label: "Status", type: "select", options: [["active", "Active"], ["disabled", "Disabled (prefix cannot be called)"]] } : null,
 ].filter(Boolean);
-function editCarrier(row, reload) {
+async function editCarrier(row, reload) {
   const editable = can("carriers", "edit");
+  const pv = await GET("providers-view").catch(() => null);
+  const provs = (pv && (pv.rows || pv.providers)) || [];
+  const isAuth = !!(row && row.username);
+  // Laid out like the Any Call trunk sheet: one column, each field explained under it.
   const f = form([
-    { type: "heading", label: "Where calls go" },
-    { name: "name", label: "Name", required: true },
-    { name: "company", label: "Company" },
-    { name: "host", label: "Host or IP", required: true, placeholder: "sip.carrier.example" },
+    provs.length ? { name: "provider_id", label: "Carrier provider", type: "select", int: true, nullable: true, options: opts(provs, "No provider"),
+      help: "The company this trunk buys from. Its payments and balance are kept on the provider." } : null,
+    { name: "name", label: "Trunk name", required: true, help: "Shown in route groups and call records." },
+    { name: "company", label: "Company", help: "Optional. The carrier's company name, for your records." },
+    { name: "auth_mode", label: "Authentication", type: "select", required: true, options: [["ip", "IP: the carrier knows us by our address"], ["auth", "AUTH: we sign in with a username and password"]],
+      help: "IP trunks need only a host. AUTH trunks need the login the carrier gave you. AUTH alone does not register: that is the switch below." },
+    { name: "host", label: "Host", required: true, placeholder: "sip.carrier.example", help: "The carrier's SIP address or IP." },
     { name: "port", label: "Port", type: "number", default: 5060 },
     { name: "transport", label: "Transport", type: "select", options: [["udp", "UDP"], ["tcp", "TCP"]] },
-    { name: "status", label: "Status", type: "select", options: [["active", "Active"], ["disabled", "Disabled"]] },
     { name: "inbound_ips", label: "Inbound IPs", placeholder: "203.0.113.10, 198.51.100.0/24", help: "Other addresses this carrier sends calls from. The host above is always trusted." },
-    { type: "heading", label: "Sign-in" },
-    { name: "username", label: "Username", help: "Only if the carrier gave you a login. Empty: they trust your IP." },
-    { name: "secret", label: "Password", type: "password" },
-    { name: "register", label: "Register with the carrier", type: "bool", help: "Some carriers want your switch to sign in every few minutes." },
+    { name: "username", label: "Username", help: "AUTH trunks only." },
+    { name: "secret", label: "Password", type: "password", help: "AUTH trunks only. Leave as it is to keep the saved password." },
+    { name: "register", label: "Register with the carrier", type: "bool", help: "Only if the carrier asks for it: the switch signs in to them every few minutes." },
     { name: "from_user", label: "From user", help: "Rarely needed. Sent as the From user part." },
     { name: "from_domain", label: "From domain", help: "Rarely needed. Sent as the From domain." },
-    { type: "heading", label: "Numbers" },
-    { name: "tech_prefix", label: "Tech prefix", help: "Added in front of every number sent." },
-    { name: "strip_digits", label: "Remove first digits", type: "number", default: 0 },
-    { name: "cli_prefix", label: "Caller ID: add in front", placeholder: "+" },
-    { name: "cli_strip", label: "Caller ID: remove first digits", type: "number", default: 0 },
-    { type: "heading", label: "Limits" },
-    { name: "max_channels", label: "Calls at once", type: "number", default: 0, help: "0 means no limit." },
     codecField(row),
     { name: "dtmf_mode", label: "Keypad tones (DTMF)", type: "select", options: [["rfc4733", "RFC 4733 (default)"], ["inband", "In audio"], ["info", "SIP INFO"], ["auto", "Auto"]] },
-    { name: "qualify_seconds", label: "Check carrier every (seconds)", type: "number", default: 0 },
+    { name: "strip_digits", label: "Remove prefix (digits)", type: "number", default: 0, help: "How many digits to take off the front of the number before it is sent." },
+    { name: "tech_prefix", label: "Add prefix", placeholder: "4455#", help: "Put in front of every number sent to this carrier (their tech prefix)." },
+    { name: "cli_strip", label: "Caller ID: remove first digits", type: "number", default: 0 },
+    { name: "cli_prefix", label: "Caller ID: add in front", placeholder: "+", help: "Some carriers want the caller ID with a + or a country code." },
+    { name: "max_channels", label: "Max concurrent calls", type: "number", default: 0, help: "0 means no limit." },
+    { name: "qualify_seconds", label: "Check carrier every (seconds)", type: "number", default: 60, help: "Sends a check so Far end shows whether the carrier answers. 0 turns checking off." },
     { name: "stop_at_zero", label: "When our prepaid balance with them runs out", type: "bool", options: [["1", "Stop sending calls"], ["0", "Keep sending calls"]], default: "0" },
-  ], row || { transport: "udp", status: "active", dtmf_mode: "rfc4733" });
+    { name: "status", label: "Trunk active", type: "select", options: [["active", "Active"], ["disabled", "Disabled"]], help: "A disabled trunk is skipped by routing but stays in its route groups." },
+  ], { ...(row || { transport: "udp", status: "active", dtmf_mode: "rfc4733", qualify_seconds: 60 }), auth_mode: isAuth ? "auth" : "ip" });
+  // IP trunks hide the login fields, like the Any Call sheet.
+  const loginRows = ["username", "secret", "register"].map((n) => f.inputs[n]?.closest(".field")).filter(Boolean);
+  const syncAuth = () => { const ip = f.inputs.auth_mode?.value === "ip"; for (const el of loginRows) el.hidden = ip; };
+  f.inputs.auth_mode?.addEventListener("change", syncAuth); syncAuth();
+  const payload = () => {
+    const v = f.read();
+    if (v.auth_mode === "ip") { v.username = ""; v.secret = ""; v.register = 0; }
+    else if (!String(v.username || "").trim()) throw new Error("An AUTH trunk needs the username the carrier gave you.");
+    delete v.auth_mode;
+    if (!provs.length) delete v.provider_id;
+    return v;
+  };
   let close;
   const save = busy(async () => {
-    if (row) await run(() => api("PATCH", `carriers/${row.id}`, f.read()), "Saved.");
-    else { await run(() => api("POST", "carriers", f.read()), "Carrier added."); close(); }
+    let v;
+    try { v = payload(); } catch (e) { if (e.message) toast(e.message, "err"); return; }
+    if (row) await run(() => api("PATCH", `carriers/${row.id}`, v), "Saved.");
+    else { await run(() => api("POST", "carriers", v), "Trunk added."); close(); }
     reload(); lookups(true);
   });
-  if (!row) { close = drawer("New carrier", f.el, [h("button", { class: "btn primary", onclick: save }, "Add carrier")]); return; }
+  const sub = "Changes apply to the live switch configuration on save.";
+  if (!row) { close = drawer("Add trunk", f.el, [h("button", { class: "btn primary", onclick: save }, "Add trunk")], { sub }); return; }
   const t = tabs([
     { key: "details", label: "Details", el: f.el },
     { key: "rates", label: "Buy prices", load: (el) => subList(el, {
@@ -1965,12 +2017,12 @@ function editCarrier(row, reload) {
     }) },
     { key: "balance", label: "Balance", load: (el) => carrierBalance(el, row, reload) },
   ]);
-  close = drawer(row.name, t.el, editable ? [
+  close = drawer("Edit trunk", t.el, editable ? [
     h("button", { class: "btn danger", onclick: busy(async () => {
-      if (!await confirmBox("Delete this carrier?", "Route groups lose it at once.", "Delete", true)) return;
+      if (!await confirmBox("Delete this trunk?", "Route groups lose it at once.", "Delete", true)) return;
       await run(() => api("DELETE", `carriers/${row.id}`), "Deleted."); close(); reload(); lookups(true);
     }) }, "Delete"),
-    h("button", { class: "btn primary", onclick: save }, "Save details")] : [], { wide: true });
+    h("button", { class: "btn primary", onclick: save }, "Save changes")] : [], { wide: true, sub });
 }
 async function carrierBalance(el, row, reload) {
   const bal = h("b", {}, fmtMoney(row.balance, 4));
@@ -2999,6 +3051,7 @@ async function pageSettings(root) {
     general: [
       { name: "company_name", label: "Company name", help: "On invoices, emails and the portal." },
       { name: "portal_url", label: "Portal address", placeholder: "https://switch.example.com", help: "Used in emails and payment returns.", more: "Empty: the address the browser used is put in links." },
+      { name: "sip_public_host", label: "SIP address for customers", placeholder: "This server's public IP", help: "Shown to customers and apps as the SIP server.", more: "Empty: the server's public IP. Use a host name only if it points straight at this server (not through a web proxy such as Cloudflare)." },
       { name: "company_address", label: "Company address", type: "textarea", plain: true, help: "Printed on invoices." },
       { name: "invoice_prefix", label: "Invoice number starts with", placeholder: "INV-", help: "Every receipt and credit note number begins with this." },
       { name: "invoice_next", label: "Next invoice number", type: "number", help: "The number the next receipt gets." },

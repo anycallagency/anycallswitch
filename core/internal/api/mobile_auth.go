@@ -130,15 +130,12 @@ func (a *API) mobileMe(w http.ResponseWriter, r *http.Request) {
 	}
 	lines, _ := cliRows(ctx, a.DB, `SELECT username, alias, secret, auth_type, callerid, status FROM sip_accounts WHERE customer_id=? ORDER BY username`, id)
 	set, _ := store.Settings(ctx, a.DB)
-	host := strings.TrimPrefix(strings.TrimPrefix(set["portal_url"], "https://"), "http://")
-	if host == "" {
-		host, _, _ = strings.Cut(r.Host, ":")
-	}
+	host := sipPublicHost(r, set)
 	for _, l := range lines {
 		if l["auth_type"] != "password" {
 			delete(l, "secret")
 		}
-		l["server"], l["port"] = strings.TrimSuffix(host, "/"), 5060
+		l["server"], l["port"] = host, 5060
 	}
 	me["lines"] = lines
 	sid, _ := ctx.Value(appSessionKey).(int64)

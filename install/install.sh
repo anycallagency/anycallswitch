@@ -123,6 +123,7 @@ ANYCALL_AMI=127.0.0.1:5038
 ANYCALL_AMI_USER=anycall
 ANYCALL_AMI_SECRET=${AMI_SECRET}
 ANYCALL_FAIL2BAN=sudo -n /usr/bin/fail2ban-client
+ANYCALL_PUBLIC_IP=${PUBLIC_IP}
 EOF
 chmod 0640 /etc/anycall-switch/anycall.env; chown root:anycall /etc/anycall-switch/anycall.env
 cat > /etc/systemd/system/anycall-switch.service <<'EOF'

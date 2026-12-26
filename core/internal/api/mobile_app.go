@@ -429,17 +429,7 @@ func (a *API) mbCalls(w http.ResponseWriter, r *http.Request, au mbAuth) {
 }
 
 // mbSIPHost is the address SIP accounts register to, as the portal's SIP page shows it.
-func (a *API) mbSIPHost(r *http.Request, set map[string]string) string {
-	host := strings.TrimPrefix(strings.TrimPrefix(set["portal_url"], "https://"), "http://")
-	host, _, _ = strings.Cut(host, "/")
-	if host == "" {
-		host = r.Host
-	}
-	if h, _, found := strings.Cut(host, ":"); found {
-		host = h
-	}
-	return host
-}
+func (a *API) mbSIPHost(r *http.Request, set map[string]string) string { return sipPublicHost(r, set) }
 
 func (a *API) mbLines(w http.ResponseWriter, r *http.Request, au mbAuth) {
 	set, _ := store.Settings(r.Context(), a.DB)

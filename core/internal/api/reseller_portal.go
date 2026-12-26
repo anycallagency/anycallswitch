@@ -563,10 +563,7 @@ func (a *API) rpSIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set, _ := store.Settings(r.Context(), a.DB)
-	host := strings.TrimPrefix(strings.TrimPrefix(set["portal_url"], "https://"), "http://")
-	if host == "" {
-		host, _, _ = strings.Cut(r.Host, ":")
-	}
+	host := sipPublicHost(r, set)
 	var ip int
 	for _, row := range rows {
 		if row["auth_type"] == "ip" {

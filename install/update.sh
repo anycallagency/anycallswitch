@@ -56,6 +56,11 @@ done
 sed -i "s/@PUBLIC_IP@/${PUBLIC_IP}/g" /etc/asterisk/pjsip.conf
 sed -i "s/@DB_PASS@/${DB_PASS}/g" /etc/asterisk/res_odbc.conf
 
+# The service cannot read Asterisk's pjsip.conf: give it the public SIP address itself.
+if [ -n "${PUBLIC_IP:-}" ] && ! grep -q '^ANYCALL_PUBLIC_IP=' /etc/anycall-switch/anycall.env; then
+  echo "ANYCALL_PUBLIC_IP=${PUBLIC_IP}" >> /etc/anycall-switch/anycall.env
+fi
+
 say "Restarting"
 systemctl start anycall-switch
 systemctl restart asterisk

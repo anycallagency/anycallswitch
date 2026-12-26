@@ -286,8 +286,22 @@ func RouteNumberHere(ctx context.Context, set map[string]string, anycallID int64
 	return c.Call(ctx, http.MethodPost, fmt.Sprintf("/numbers/%d/routing", anycallID), map[string]any{"answer": "did_at_ip", "host": host}, nil)
 }
 
-// PublicIP is the address SIP clients reach this switch on, as the installer wrote it into pjsip.conf.
+var configuredIP string
+
+// SetPublicIP sets the address from anycall.env (ANYCALL_PUBLIC_IP); the service user
+// cannot read pjsip.conf, which is Asterisk's own file.
+func SetPublicIP(ip string) {
+	if p := net.ParseIP(strings.TrimSpace(ip)); p != nil {
+		configuredIP = p.String()
+	}
+}
+
+// PublicIP is the address SIP clients reach this switch on: ANYCALL_PUBLIC_IP, else
+// what the installer wrote into pjsip.conf (when this process may read it).
 func PublicIP() string {
+	if configuredIP != "" {
+		return configuredIP
+	}
 	b, err := os.ReadFile("/etc/asterisk/pjsip.conf")
 	if err != nil {
 		return ""
