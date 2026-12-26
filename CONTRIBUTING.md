@@ -17,12 +17,9 @@ go test ./...
 go build -o anycall-switch ./cmd/anycall-switch
 ```
 
-- The panel and portal are plain HTML, CSS and JavaScript in `core/internal/web/static`. There is no build
-  step: edit, rebuild the program, reload the page.
-- Database changes are new files in `core/migrations`, numbered after the last one. Never edit a migration
-  that has been released.
-- Money is kept in millionths of a currency unit (`core/internal/money`) and calls are rated in `core/internal/rating`. Add a test for any change to how a
-  call is priced.
+- The panel and portal are plain HTML, CSS and JavaScript with no build step: edit, rebuild the program, reload the page.
+- Database changes are new numbered migration files. Never edit a migration that has been released.
+- Money is kept in whole millionths of a currency unit, never floats. Add a test for any change to how a call is priced.
 - Keep the switch small: no new services or daemons, and think twice before a new dependency.
 
 ## Pull requests

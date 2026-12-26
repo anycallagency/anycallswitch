@@ -7,6 +7,7 @@
 - Customers and the mobile apps get the server's public IP as the SIP address (or the name set in
   Settings > SIP address for customers), never a web-proxied host name.
 - The installer checks the Any Call API key before installing anything; `anycall-switch connect` changes it.
+- The installer and updater build the program from the checkout by themselves (pinned, checksum-checked Go).
 
 ## 0.4: full panel
 

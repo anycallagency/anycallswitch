@@ -3,40 +3,48 @@
 ## Before you start
 
 - A clean **Debian 12 or 13** server with **2 GB of RAM** and a public IP address.
-- Root or sudo access.
-- An **Any Call API key** (`ack_...`). No account yet? [Create one free](https://anycallagency.org/signup?ref=SWITCH).
-- Go 1.27 on the machine where you build the program (this can be your own computer).
+- Root access.
+- An **Any Call API key**. The switch will not install or take calls without one.
 
-## 1. Build the program
+## 1. Get your Any Call API key
 
-```bash
-git clone https://github.com/anycallagency/anycallswitch.git && cd anycallswitch
-(cd core && go test ./... && go build -o ../anycall-switch ./cmd/anycall-switch)
-```
+1. Create a free account at [anycallagency.org](https://anycallagency.org/signup?ref=SWITCH) and confirm your email.
+2. In your Any Call portal, open **Account > API keys**.
+3. Type a name (for example "My switch"), choose **Full access**, and click **Create key**.
+4. Copy the key. It starts with `ack_` and is shown only once, so keep it somewhere safe.
 
-Building elsewhere? Copy `anycall-switch` and the `install/` folder to the server.
+**Full access** lets the switch sell SMS, numbers and eSIMs from your Any Call balance. Keep the key private:
+anyone who has it can use your Any Call account. If it leaks, revoke it on the same page and make a new one.
 
 ## 2. Install
 
+Sign in to your server as root and run:
+
 ```bash
-sudo ANYCALL_API_KEY=ack_... ANYCALL_BIN=./anycall-switch bash install/install.sh
+apt-get update && apt-get install -y git
+git clone https://github.com/anycallagency/anycallswitch.git && cd anycallswitch
+bash install/install.sh
 ```
 
-An Any Call API key is required. Leave out `ANYCALL_API_KEY` and the installer asks for it (typed without
-showing). The key is checked with Any Call before anything is installed; a key that Any Call does not
-accept stops the install.
+The installer asks for your API key. Paste it and press Enter (nothing is shown while you type).
+It checks the key with Any Call first; if Any Call does not accept the key, nothing is installed.
 
-The installer sets up:
+Then it installs everything by itself. This takes about 15 to 30 minutes, most of it building Asterisk:
 
+- the Any Call Switch program, built from this checkout (Go is downloaded and checked automatically)
 - MariaDB, tuned for a small server
-- Asterisk 22, built from the official source (PJSIP only, realtime over ODBC); a 1 GB swap file protects
-  small servers during the build
-- the `anycall-switch` service
-- an nftables firewall and fail2ban
+- Asterisk 22, built from the official source
+- the firewall (nftables) and fail2ban
+- a 1 GB swap file, so small servers do not run out of memory
+
+At the end it prints the panel address. A full log is kept in `/var/log/anycall-install.log`.
+
+Something went wrong? Fix the cause shown and run `bash install/install.sh` again; it carries on safely.
 
 ## 3. First sign-in
 
-Open the panel and sign in as `root` / `anycallagency`. The panel makes you choose a new password straight away.
+Open `http://<your-server-ip>` and sign in as `root` / `anycallagency`. The panel makes you choose a new
+password straight away.
 
 Forgot it later? This sets the default again, with a forced change at the next sign-in:
 
@@ -67,7 +75,8 @@ at this server.
 
 ## 5. Connect Any Call
 
-The switch takes calls only while a valid Any Call API key is connected (Settings > Default provider).
+You connected your key during the install. You can see or change it in **Settings > Default provider**.
+The switch takes calls only while a valid Any Call API key is connected.
 It checks the key every 5 minutes. A wrong or revoked key stops calls at once; if Any Call cannot be
 reached, calls carry on for 6 hours. The same key loads SMS prices and eSIM plans.
 
@@ -91,8 +100,10 @@ A key Any Call does not accept is refused and the saved key stays as it was.
 ## Update
 
 ```bash
-sudo ANYCALL_BIN=./anycall-switch anycall-switch-update
+cd anycallswitch && git pull
+bash install/update.sh
 ```
 
-The updater saves the database and the Asterisk config to `/var/backups/anycall-switch` first, keeps this
-server's own IP and passwords, and puts the old program back if the database update fails.
+The updater builds the new version, saves the database and the Asterisk config to
+`/var/backups/anycall-switch` first, keeps this server's own IP and passwords, and puts the old program back
+if the database update fails.

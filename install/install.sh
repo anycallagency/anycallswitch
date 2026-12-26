@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Any Call Switch installer: one clean Debian 13 server (2 GB RAM is enough).
 #
-#   curl -fsSL https://<release-url>/install.sh | sudo bash
-#   or, from a checkout:  sudo ANYCALL_BIN=./anycall-switch bash install/install.sh
+#   git clone https://github.com/anycallagency/anycallswitch.git && cd anycallswitch
+#   sudo bash install/install.sh
+#
+# The program is built from this checkout (Go is downloaded and checked automatically).
+# Already built it yourself? Pass it with ANYCALL_BIN=./anycall-switch.
 #
 # Installs: MariaDB (tuned small), Asterisk 22 (built from the official source,
 # PJSIP only, realtime over ODBC), the anycall-switch service, nftables firewall
@@ -32,8 +35,8 @@ MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 ANYCALL_API_URL="${ANYCALL_API_URL:-https://anycallagency.org/api/customer/v1}"
 case "$ANYCALL_API_URL" in https://*) ;; *) die "ANYCALL_API_URL must start with https://." ;; esac
 if [ -z "${ANYCALL_API_KEY:-}" ]; then
-  { : </dev/tty; } 2>/dev/null || die "An Any Call API key is required. Run again with ANYCALL_API_KEY=ack_... (make one free at https://anycallagency.org/signup?ref=SWITCH, then API keys in your portal)."
-  printf '\nAny Call API key (starts with ack_; make one in your Any Call portal under API keys): ' >/dev/tty
+  { : </dev/tty; } 2>/dev/null || die "An Any Call API key is required. Run again with ANYCALL_API_KEY=ack_... (make one free at https://anycallagency.org/signup?ref=SWITCH, then Account > API keys)."
+  printf '\nAny Call API key (starts with ack_; make one at anycallagency.org: Account > API keys, Full access): ' >/dev/tty
   IFS= read -rs ANYCALL_API_KEY </dev/tty || true
   printf '\n' >/dev/tty
 fi
@@ -46,7 +49,7 @@ KEY_CODE="$(printf 'Authorization: Bearer %s\n' "$ANYCALL_API_KEY" | curl -sS -o
   -H @- -H 'Accept: application/json' -A AnyCallSwitch-installer "$ANYCALL_API_URL/account" 2>/dev/null || true)"
 case "$KEY_CODE" in
   200) ;;
-  401|403) die "Any Call did not accept this API key. Make a key with write access in your Any Call portal (API keys) and run the installer again." ;;
+  401|403) die "Any Call did not accept this API key. Make a key with Full access at anycallagency.org (Account > API keys) and run the installer again." ;;
   *) die "Could not reach Any Call to check the API key (answer: ${KEY_CODE:-none}). Check this server's internet connection and try again." ;;
 esac
 export ANYCALL_API_KEY ANYCALL_API_URL
@@ -105,14 +108,20 @@ say "Installing the Any Call Switch service"
 id anycall >/dev/null 2>&1 || useradd --system --home /var/lib/anycall-switch --shell /usr/sbin/nologin anycall
 install -d -m 0750 -o root -g anycall /etc/anycall-switch
 if [ -n "$BIN_SRC" ]; then
+  [ -x "$BIN_SRC" ] || die "ANYCALL_BIN does not point to a program: $BIN_SRC"
   install -m 0755 "$BIN_SRC" /usr/local/bin/anycall-switch
-  # updater: anycall-switch-update (keeps the Asterisk config it needs next to it)
-  install -m 0755 "$HERE/update.sh" /usr/local/sbin/anycall-switch-update
-  rm -rf /usr/local/share/anycall-switch/asterisk; install -d /usr/local/share/anycall-switch
-  cp -r "$HERE/asterisk" /usr/local/share/anycall-switch/asterisk
+elif [ -f "$HERE/../core/go.mod" ] && [ -f "$HERE/build.sh" ]; then
+  say "Building Any Call Switch from source (a few minutes)"
+  . "$HERE/build.sh"
+  build_switch "$HERE/../core" /usr/local/bin/anycall-switch.new || die "The build failed. See $LOG."
+  mv -f /usr/local/bin/anycall-switch.new /usr/local/bin/anycall-switch
 else
-  die "Set ANYCALL_BIN to the anycall-switch program (release downloads come with the first public release)."
+  die "Run this from a checkout of the repository, or set ANYCALL_BIN to the anycall-switch program."
 fi
+# updater: anycall-switch-update (keeps the Asterisk config it needs next to it)
+install -m 0755 "$HERE/update.sh" /usr/local/sbin/anycall-switch-update
+rm -rf /usr/local/share/anycall-switch/asterisk; install -d /usr/local/share/anycall-switch
+cp -r "$HERE/asterisk" /usr/local/share/anycall-switch/asterisk
 AMI_SECRET="$(rand 32)"
 cat > /etc/anycall-switch/anycall.env <<EOF
 ANYCALL_DB_DSN=anycall:${DB_PASS}@unix(/run/mysqld/mysqld.sock)/anycall

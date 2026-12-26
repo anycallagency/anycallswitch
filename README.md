@@ -39,23 +39,28 @@
 
 ## Quick start
 
-You need a clean **Debian 12 or 13** server with **2 GB of RAM**, and an **Any Call API key** (`ack_...`).
-No Any Call account yet? [Create one free](https://anycallagency.org/signup?ref=SWITCH).
+You need a clean **Debian 12 or 13** server with **2 GB of RAM** and an **Any Call API key**.
+
+**1. Get your Any Call API key.** [Create a free account at anycallagency.org](https://anycallagency.org/signup?ref=SWITCH),
+open **Account > API keys**, choose **Full access** and click **Create key**. Copy the key (it starts with `ack_`
+and is shown only once).
+
+**2. Install on your server:**
 
 ```bash
+apt-get install -y git
 git clone https://github.com/anycallagency/anycallswitch.git && cd anycallswitch
-(cd core && go build -o ../anycall-switch ./cmd/anycall-switch)
-sudo ANYCALL_API_KEY=ack_... ANYCALL_BIN=./anycall-switch bash install/install.sh
+sudo bash install/install.sh
 ```
 
-The installer checks your API key with Any Call before it installs anything, then sets up MariaDB,
-Asterisk 22 (built from the official source), the `anycall-switch` service, an nftables firewall and fail2ban.
-Leave out `ANYCALL_API_KEY` and it asks for the key without showing it.
+The installer asks for your API key (it is not shown while you type) and checks it with Any Call before it
+installs anything. It then builds the switch and sets up MariaDB, Asterisk 22, the firewall and fail2ban.
+This takes about 15 to 30 minutes, most of it building Asterisk.
 
-Open the panel and sign in as `root` / `anycallagency`. You are asked to choose a new password straight away.
+**3. Sign in.** Open `http://<your-server-ip>` and sign in as `root` / `anycallagency`. You are asked to choose
+a new password straight away.
 
-Next: put the panel behind HTTPS and add your first carrier. The [install guide](docs/install.md) covers HTTPS,
-updates, password reset and the API key.
+The [install guide](docs/install.md) covers HTTPS, adding your first carrier and customer, and updates.
 
 ## What you get
 
@@ -115,29 +120,15 @@ The switch takes calls only while a valid Any Call API key is connected (Setting
 It checks the key every 5 minutes. A wrong or revoked key stops calls at once; if Any Call cannot be
 reached, calls carry on for 6 hours. The same key loads SMS prices and eSIM plans.
 
-## How it fits together
+## Built with
 
-```
-           SIP / RTP                         HTTPS
- phones ─────────────► Asterisk 22 ◄──FastAGI──► anycall-switch ◄──────── staff panel
- carriers ◄──────────►   (PJSIP,                  (Go: API, billing,       customer portal
-                         realtime via ODBC)        routing, jobs)           mobile apps
-                              │                        │
-                              └────────► MariaDB ◄─────┘
-```
-
-| Folder | What is in it |
-|---|---|
-| `core/cmd/anycall-switch` | the program |
-| `core/internal/agi` | call engine (FastAGI) |
-| `core/internal/api` | JSON API for the panel, portal and apps |
-| `core/internal/rating` | call maths, tested |
-| `core/internal/pjsip` | writes Asterisk realtime rows |
-| `core/internal/jobs` | backups, alarms, archive, low-balance mail, number rent, SMS retries |
-| `core/internal/messaging` | SMS and eSIM suppliers |
-| `core/internal/web/static` | panel and portal (plain HTML, CSS and JS) |
-| `core/migrations` | database schema |
-| `install/` | installer, updater and Asterisk config |
+- **Go** for the switch, billing engine and API (one program, about 18 MB of RAM)
+- **Asterisk 22** with PJSIP for calls, connected over FastAGI and realtime ODBC
+- **MariaDB** for all data
+- **Plain HTML, CSS and JavaScript** for the panel and portal, no framework and no build step
+- **WebRTC** (SIP over WebSocket) for the Web Dialer
+- **nftables** and **fail2ban** for the firewall and blocking attacks
+- **Debian 12 or 13**, installed and updated by one script
 
 ## Build and test
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Any Call Switch updater: installs a new anycall-switch program and the matching Asterisk
 # config, keeping this server's own values (public IP, database and manager passwords).
-#   sudo ANYCALL_BIN=./anycall-switch anycall-switch-update
-#   (from a checkout: sudo ANYCALL_BIN=./anycall-switch bash install/update.sh)
+#   cd anycallswitch && git pull && sudo bash install/update.sh
+#   (builds the new program from the checkout; or pass a ready one with ANYCALL_BIN=./anycall-switch)
 # Before anything changes it saves the database to /var/backups/anycall-switch.
 set -euo pipefail
 
@@ -14,7 +14,15 @@ die() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "Run as root (sudo)."
 [ -f /etc/anycall-switch/.installed ] || die "Any Call Switch is not installed here yet. Run install.sh first."
 BIN_SRC="${ANYCALL_BIN:-}"
-[ -n "$BIN_SRC" ] && [ -x "$BIN_SRC" ] || die "Set ANYCALL_BIN to the new anycall-switch program."
+if [ -z "$BIN_SRC" ]; then
+  [ -f "$HERE/../core/go.mod" ] && [ -f "$HERE/build.sh" ] || die "Run this from an updated checkout (git pull first), or set ANYCALL_BIN to the new anycall-switch program."
+  say "Building the new program from source"
+  . "$HERE/build.sh"
+  BIN_SRC="$(mktemp /var/tmp/anycall-switch.XXXXXX)"
+  build_switch "$HERE/../core" "$BIN_SRC" || die "The build failed; nothing was changed."
+  chmod 0755 "$BIN_SRC"
+fi
+[ -x "$BIN_SRC" ] || die "Set ANYCALL_BIN to the new anycall-switch program."
 CONF_SRC="${ANYCALL_ASTERISK_CONF:-$HERE/asterisk}"
 [ -f "$CONF_SRC/extensions.conf" ] || CONF_SRC=/usr/local/share/anycall-switch/asterisk
 [ -f "$CONF_SRC/extensions.conf" ] || die "Asterisk config folder not found: $CONF_SRC (set ANYCALL_ASTERISK_CONF)."
