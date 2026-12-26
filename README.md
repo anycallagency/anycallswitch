@@ -20,6 +20,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#what-you-get">What you get</a> ·
+  <a href="#compared-with-magnusbilling-8">Compared with MagnusBilling</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="docs/install.md">Install guide</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -71,6 +72,31 @@ updates, password reset and the API key.
 | **Reports** | Call records with SIP code and hangup side, failed and blocked calls, summary by day, customer, trunk or destination with ASR, ACD and profit. |
 | **Security** | Staff roles with per-screen rights, IP-limited API keys, blocklists, login devices, fail2ban blocking from the panel, STIR/SHAKEN signing, audit log. |
 | **Customer portal** | Calls, balance, top-up, numbers, SMS, eSIM, AI, plan changes and support tickets, in the same design as the panel. |
+
+## Compared with MagnusBilling 8
+
+MagnusBilling is a popular open-source billing switch. This is how version 8, as shipped, compares.
+
+| | MagnusBilling 8 | Any Call Switch |
+|---|---|---|
+| Several calls at once on one balance | Each call's time limit comes from the full balance, so parallel calls can spend it more than once | Money is held for every live call: the balance never goes below zero |
+| Calls that would lose money | Not checked | Carrier skipped when it costs more than the selling price (setting) |
+| Caller-ID routing | Only by naming a number's description after a trunk | Plan caller-ID routes, on their own screen |
+| Prefix routing | Trunk group on each price row | Plan prefix routes, separate from prices, plus the price row and plan default |
+| Failover to the next carrier | Fixed: unavailable or congestion only | You choose the SIP codes |
+| Trunk "max calls" | Stored, not enforced when dialling | Enforced |
+| NPA-NXX prices, US state rules (LERG), surcharges | No | Yes |
+| STIR/SHAKEN signing | No | Yes |
+| Blocking | Restricted numbers per customer | Caller ID, calling number and NPA-NXX lists for all customers, per plan or per customer, with groups; customer allow/block prefix lists |
+| Every try in the call record, with its reason | Failed calls in a separate list | Yes, in one record |
+| AI calling (voice agents, press-1 campaigns) | No | Yes |
+| eSIM sales | No | Yes, with QR code in the portal |
+| Customer apps | No own app | Any Call app for Android and Windows (Switch sign-in arrives with the next app release) |
+| Translation | A few built-in languages | Translate button on panel and portal, any language |
+| Load tested | — | 1,075 calls at once with audio both ways, all connected, on one 8-core server |
+
+MagnusBilling 8 is still ahead on calling cards and PIN sign-in, IVR and queues on numbers, a trunk group per SIP account,
+and running several call servers.
 
 ## Screenshots
 
