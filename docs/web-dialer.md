@@ -101,7 +101,7 @@ If the call connects but there is no sound, see [Problems with sound](troublesho
 
 Customers can use the Any Call app instead of the browser. The app signs in to your switch, not to an account at Any Call.
 
-App support depends on the version of the app. The Android and Windows apps get sign-in for switches with their next release. Until your app shows a place for the server address, use a normal softphone, see [SIP users](sip-users.md#connection-details).
+App support depends on the version of the app. The Android app can sign in to a switch from version 0.2.8, and the Windows app from version 1.0.4. The iPhone app cannot do it yet. If your app shows no place for the server address, use a normal softphone, see [SIP users](sip-users.md#connection-details).
 
 ### Sign in
 

@@ -29,6 +29,9 @@
 
 - **Small.** The whole switch is one Go program using about 18 MB of RAM. A 2 GB server runs it, Asterisk and the database.
 - **One panel for the whole business.** Outbound and inbound calls, phone numbers, IVR and voicemail, SMS, eSIM, AI calling and payments, for your staff and for your customers.
+- **Answers calls too.** Draw a voice menu on the screen: keys, office hours, ring groups, queues, forwards and voicemail. Try it with a test call that rings nobody.
+- **Your clock and your currency.** Choose the time zone of the whole switch and the currency it bills in.
+- **Updates that can go back.** The updater saves the database first. If the new version does not start, it puts the old program back.
 - **No build step for the UI.** The panel and portal are plain HTML, CSS and JavaScript, shipped inside the program.
 
 ## Quick start
@@ -49,7 +52,7 @@ sudo bash install/install.sh
 
 The installer asks for your API key (it is not shown while you type) and checks it with Any Call before it
 installs anything. It then builds the switch and sets up MariaDB, Asterisk 22, HTTPS with a free certificate, the firewall and fail2ban.
-This takes about 10 minutes, most of it building Asterisk.
+This takes about 10 minutes, most of it building Asterisk. The screen shows each step and about how much time is left.
 
 **3. Sign in.** Open `https://<your-server-ip>` and sign in as `root` / `anycallagency`. You are asked to choose
 a new password straight away.
@@ -58,27 +61,53 @@ The [install guide](docs/install.md) covers using your own domain, adding your f
 Everything else is in the [documentation](docs/README.md): customers, prices, routing, numbers, IVR, AI calling, SMS, eSIM,
 security, troubleshooting and the API.
 
+## Update
+
+```bash
+cd anycallswitch && git pull
+sudo bash install/update.sh
+```
+
+Customers, balances, prices, call records and settings stay. Calls in progress are cut, so choose a quiet hour.
+The [update guide](docs/update.md) explains each step.
+
 ## Compared with MagnusBilling 8
 
 MagnusBilling is a popular open-source billing switch. This is how version 8, as shipped, compares.
+Checked against its source code on 28 December 2026.
 
 | | MagnusBilling 8 | Any Call Switch |
 |---|---|---|
-| Several calls at once on one balance | Each call's time limit comes from the full balance, so parallel calls can spend it more than once | Money is held for every live call: the balance never goes below zero |
+| **Billing** | | |
+| Several calls at once on one balance | Each call's time limit comes from the full balance, so parallel calls can spend it more than once | Money is held for every live call, so two calls cannot spend the same money |
 | Calls that would lose money | Not checked | Carrier skipped when it costs more than the selling price (setting) |
+| US prices by state, LERG import, surcharges | No | Yes |
+| **Routing** | | |
 | Caller-ID routing | Only by naming a number's description after a trunk | Plan caller-ID routes, on their own screen |
 | Prefix routing | Trunk group on each price row | Plan prefix routes, separate from prices, plus the price row and plan default |
 | Failover to the next carrier | Fixed: unavailable or congestion only | You choose the SIP codes |
 | Trunk "max calls" | Stored, not enforced when dialling | Enforced |
-| NPA-NXX prices, US state rules (LERG), surcharges | No | Yes |
-| STIR/SHAKEN signing | Only through a separate OpenSIPS proxy | Built in |
-| Blocking | Restricted numbers per customer | Caller ID, calling number and NPA-NXX lists for all customers, per plan or per customer, with groups; customer allow/block prefix lists |
 | Every try in the call record, with its reason | Failed calls in a separate list | Yes, in one record |
-| AI calling (voice agents, press-1 campaigns) | No | Yes |
+| **Incoming calls** | | |
+| IVR menus, queues, voicemail | Yes, with a queue dashboard | Yes, drawn on one screen, with a test call |
+| Callback | Yes | No |
+| **Security** | | |
+| STIR/SHAKEN | Signs and checks calls on a separate OpenSIPS proxy | Signs and checks calls in the switch, with rules for each plan |
+| Blocking | Restricted numbers and caller IDs, mostly per customer | Caller ID, calling number and NPA-NXX lists for all customers, per plan or per customer, with groups; customer allow/block prefix lists |
+| Two-factor sign-in | Yes | No |
+| **More to sell** | | |
+| AI voice agents | Yes, on incoming numbers. Needs your own OpenAI account and backend server | Yes, in campaigns. With your own ElevenLabs account or an Any Call AI plan |
+| Press-1 campaigns | Yes | Yes |
+| WhatsApp campaigns | Yes | No |
 | eSIM sales | No | Yes, with QR code in the portal |
-| Customer apps | No own app | Any Call app for Android and Windows (Switch sign-in arrives with the next app release) |
-| Translation | A few built-in languages | Translate button on panel and portal, any language |
+| **Running it** | | |
+| SIP account changes | Asterisk reload | Work at once, no reload |
+| Updates | The updater makes no copy of the database first | Database copy first. If the new version does not start, the old program is put back |
+| More than one server | Yes | No |
+| Languages | 8 built in | Translate button on panel and portal, any language |
 | Load tested | — | 1,075 calls at once with audio both ways, all connected, on one 8-core server |
+
+Any Call Switch has no callback, no two-factor sign-in and runs on one server. If you need one of these today, MagnusBilling 8 has it.
 
 ## Built with
 
