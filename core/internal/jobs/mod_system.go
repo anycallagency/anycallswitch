@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/notify"
 	"anycall-switch/internal/store"
@@ -575,10 +576,10 @@ func SMTPServers(ctx context.Context, db *sql.DB, all bool) ([]SMTPServer, error
 	return out, rows.Err()
 }
 
-// MarketingSentToday counts the promo emails a server sent since midnight UTC.
+// MarketingSentToday counts the promo emails a server sent since midnight (the switch's time zone).
 func MarketingSentToday(ctx context.Context, db *sql.DB, label string) int {
 	var n int
-	db.QueryRowContext(ctx, `SELECT COUNT(*) FROM lead_sends WHERE channel=? AND status='sent' AND sent_at >= UTC_DATE()`, label).Scan(&n)
+	db.QueryRowContext(ctx, `SELECT COUNT(*) FROM lead_sends WHERE channel=? AND status='sent' AND sent_at >= `+clock.SQLDayStart(0), label).Scan(&n)
 	return n
 }
 

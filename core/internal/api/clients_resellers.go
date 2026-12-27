@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 )
 
@@ -182,10 +183,12 @@ func (a *API) checkResellerInput(ctx context.Context, id int64, in resellerInput
 	}
 	if in.Currency != nil {
 		c := strings.ToUpper(strings.TrimSpace(*in.Currency))
-		if len(c) != 3 {
+		if !currency.Known(c) {
 			return nil, badInput("Currency must be a 3-letter code such as USD.")
 		}
 		v["currency"] = c
+	} else if id == 0 {
+		v["currency"] = currency.Code()
 	}
 	return v, nil
 }

@@ -31,7 +31,7 @@ In many countries you may not listen to or record a call without telling the peo
 
 ## Finished calls: CDR
 
-**Reports > CDR** opens with the calls of today. Days start and end in UTC time, so a call late in the evening may be on the next day.
+**Reports > CDR** opens with the calls of today. Days start and end at midnight in the switch's [time zone](settings.md#time-zone). Until you choose one, that is midnight UTC, so a call late in the evening may be on the next day.
 
 ### Filters
 

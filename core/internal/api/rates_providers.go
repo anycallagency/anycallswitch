@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/money"
 )
 
@@ -36,7 +37,7 @@ func (a *API) rtProvidersView(w http.ResponseWriter, r *http.Request) {
 	usage := map[int64][2]string{}
 	if u, err := rtRows(ctx, a.DB, map[string]bool{"provider_id": true, "calls": true},
 		`SELECT c.provider_id, COUNT(*) AS calls, COALESCE(SUM(d.cost),0) AS cost FROM cdrs d JOIN carriers c ON c.id=d.carrier_id
-		WHERE c.provider_id IS NOT NULL AND d.started_at >= DATE_FORMAT(NOW(), '%Y-%m-01') GROUP BY c.provider_id`); err == nil {
+		WHERE c.provider_id IS NOT NULL AND d.started_at >= `+clock.SQLMonthStart()+` GROUP BY c.provider_id`); err == nil {
 		for _, x := range u {
 			usage[x["provider_id"].(int64)] = [2]string{fmt.Sprint(x["calls"]), x["cost"].(string)}
 		}
@@ -204,7 +205,7 @@ func (a *API) rtProviderEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	calls, err := rtRows(ctx, a.DB, map[string]bool{"billsec": true}, `SELECT d.id, 'call' AS type, d.started_at AS at, d.uniqueid, c.name AS trunk, d.dst, d.prefix,
 		d.buy_rate, d.billsec, d.cost FROM cdrs d JOIN carriers c ON c.id=d.carrier_id
-		WHERE c.provider_id=? AND d.started_at >= DATE_FORMAT(NOW(), '%Y-%m-01') AND d.cost > 0 ORDER BY d.started_at DESC LIMIT ?`, id, limit)
+		WHERE c.provider_id=? AND d.started_at >= `+clock.SQLMonthStart()+` AND d.cost > 0 ORDER BY d.started_at DESC LIMIT ?`, id, limit)
 	if err != nil {
 		serverError(w, err)
 		return

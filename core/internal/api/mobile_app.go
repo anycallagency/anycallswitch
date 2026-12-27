@@ -39,6 +39,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/lerg"
 	"anycall-switch/internal/messaging"
 	"anycall-switch/internal/money"
@@ -384,7 +386,7 @@ func (a *API) mbMe(w http.ResponseWriter, r *http.Request, au mbAuth) {
 	}
 	cur := acc.Currency
 	if cur == "" {
-		cur = "USD"
+		cur = currency.Code()
 	}
 	// available: what new calls may spend, by this Switch's rule (the balance, plus the credit limit on postpaid)
 	mbJSON(w, http.StatusOK, map[string]any{"customerId": au.Cust, "displayName": acc.Name, "email": acc.Email,
@@ -497,7 +499,7 @@ func (a *API) mbQuote(ctx context.Context, cust, plan int64, number string) map[
 	if adj, _, err := lerg.Adjust(ctx, a.DB, lerg.In{PlanID: plan, CustomerID: cust, Dst: dst, Sell: sell}); err == nil {
 		sell = adj
 	}
-	cur := "USD"
+	cur := currency.Code()
 	if cust > 0 {
 		a.DB.QueryRowContext(ctx, `SELECT currency FROM customers WHERE id=?`, cust).Scan(&cur)
 	}
@@ -528,7 +530,7 @@ func (a *API) mbRate(w http.ResponseWriter, r *http.Request) {
 	}
 	au, found := a.mbAuthOptional(r)
 	if !found {
-		mbJSON(w, http.StatusOK, map[string]any{"number": number, "allowed": false, "reason": "Sign in to see your price.", "currency": "USD"})
+		mbJSON(w, http.StatusOK, map[string]any{"number": number, "allowed": false, "reason": "Sign in to see your price.", "currency": currency.Code()})
 		return
 	}
 	var plan sql.NullInt64
@@ -614,8 +616,8 @@ func (a *API) mbTransactions(w http.ResponseWriter, r *http.Request, au mbAuth) 
 		out = append(out, map[string]any{"title": title, "detail": detail, "kind": kind, "amount": mbMoney(abs), "isCredit": amt >= 0,
 			"balanceAfter": mbMoneyOrNil(t["balance_after"]), "at": mbTime(t["created_at"])})
 	}
-	// this calendar month (server clock): money in, and money out including calls
-	now := time.Now()
+	// this calendar month: money in, and money out including calls
+	now := time.Now().In(clock.Server())
 	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	var added, spentL, spentC sql.NullString
 	a.DB.QueryRowContext(ctx, `SELECT SUM(IF(amount>0, amount, 0)), SUM(IF(amount<0, -amount, 0)) FROM ledger WHERE customer_id=? AND created_at>=?`, au.Cust, month).
@@ -880,7 +882,7 @@ func (a *API) mbNumberStore(w http.ResponseWriter, r *http.Request, au mbAuth) {
 	var cur string
 	a.DB.QueryRowContext(ctx, `SELECT currency FROM customers WHERE id=?`, au.Cust).Scan(&cur)
 	if cur == "" {
-		cur = "USD"
+		cur = currency.Code()
 	}
 	nums := []map[string]any{}
 	for _, n := range mbArr(m["rows"]) {
@@ -1034,7 +1036,7 @@ func (a *API) mbTopup(w http.ResponseWriter, r *http.Request, au mbAuth) {
 	acc, _ := a.portalAccount(ctx, au.Cust)
 	cur := acc.Currency
 	if cur == "" {
-		cur = "USD"
+		cur = currency.Code()
 	}
 	if id, err := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64); err == nil && id > 0 {
 		rows, _ := dlRows(ctx, a.DB, `SELECT id, amount, status, paid_at FROM payments WHERE id=? AND customer_id=?`, id, au.Cust)

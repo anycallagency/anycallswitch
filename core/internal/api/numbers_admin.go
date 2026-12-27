@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"anycall-switch/internal/anycall"
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
@@ -20,18 +22,18 @@ import (
 
 var numberTypes = []string{"local", "tollfree", "mobile", "national", "other"}
 
-// numRange turns ?range=today|7d|30d|90d into the first day counted (UTC) and the number of days.
+// numRange turns ?range=today|7d|30d|90d into the first moment counted, the number of days and its name.
 func numRange(v string) (time.Time, int, string) {
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	now := time.Now()
 	switch v {
 	case "today":
-		return today, 1, "today"
+		return clock.DayStart(now, 0), 1, "today"
 	case "30d":
-		return today.AddDate(0, 0, -29), 30, "30d"
+		return clock.DayStart(now, -29), 30, "30d"
 	case "90d":
-		return today.AddDate(0, 0, -89), 90, "90d"
+		return clock.DayStart(now, -89), 90, "90d"
 	}
-	return today.AddDate(0, 0, -6), 7, "7d"
+	return clock.DayStart(now, -6), 7, "7d"
 }
 
 func mic(v any) money.Micro {
@@ -228,14 +230,14 @@ func (a *API) numbersOverview(w http.ResponseWriter, r *http.Request) {
 	if nextDay.Valid {
 		a.DB.QueryRowContext(ctx, `SELECT COUNT(*), SUM(monthly_price) FROM dids d WHERE customer_id IS NOT NULL AND status IN ('active','suspended') AND next_bill_on=?`+scope,
 			append([]any{nextDay.Time.Format("2006-01-02")}, scopeArgs...)...).Scan(&nextN, &nextAmt)
-		next = map[string]any{"date": nextDay.Time.Format("2006-01-02"), "count": nextN, "amount": mic(nextAmt.String).String(), "currency": "USD"}
+		next = map[string]any{"date": nextDay.Time.Format("2006-01-02"), "count": nextN, "amount": mic(nextAmt.String).String(), "currency": currency.Code()}
 	}
 
 	// one bar per day
 	series := make([]map[string]any, days)
 	idx := map[string]int{}
 	for i := 0; i < days; i++ {
-		d := from.AddDate(0, 0, i).Format("2006-01-02")
+		d := clock.Date(from).AddDate(0, 0, i).Format("2006-01-02")
 		idx[d] = i
 		series[i] = map[string]any{"date": d, "calls": int64(0), "answered": int64(0), "noanswer": int64(0), "minutes": 0.0, "revenue": 0.0, "cost": 0.0, "profit": 0.0}
 	}
@@ -245,8 +247,9 @@ func (a *API) numbersOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cdrScope := strings.ReplaceAll(scope, "d.customer_id", "customer_id")
-	days1, err := queryRows(ctx, a.DB, `SELECT DATE(started_at) AS day, COUNT(*) AS calls, SUM(billsec>0) AS answered, SUM(billsec) AS secs,
-		SUM(charge) AS charge, SUM(cost) AS cost FROM cdrs WHERE direction='in' AND started_at>=?`+cdrScope+` GROUP BY DATE(started_at)`,
+	local := func(col string) string { return "DATE(" + clock.SQLLocal(col, from, time.Now()) + ")" }
+	days1, err := queryRows(ctx, a.DB, `SELECT `+local("started_at")+` AS day, COUNT(*) AS calls, SUM(billsec>0) AS answered, SUM(billsec) AS secs,
+		SUM(charge) AS charge, SUM(cost) AS cost FROM cdrs WHERE direction='in' AND started_at>=?`+cdrScope+` GROUP BY `+local("started_at"),
 		append([]any{fromS}, scopeArgs...)...)
 	if err != nil {
 		serverError(w, err)
@@ -265,8 +268,8 @@ func (a *API) numbersOverview(w http.ResponseWriter, r *http.Request) {
 		add(day, "revenue", mf(mic(d["charge"])))
 		add(day, "cost", mf(mic(d["cost"])))
 	}
-	days2, err := queryRows(ctx, a.DB, `SELECT DATE(created_at) AS day, SUM(IF(action='refund',-amount,amount)) AS amount, SUM(IF(action='refund',-cost,cost)) AS cost
-		FROM did_orders WHERE created_at>=? AND action IN ('buy','renew','refund')`+cdrScope+` GROUP BY DATE(created_at)`, append([]any{fromS}, scopeArgs...)...)
+	days2, err := queryRows(ctx, a.DB, `SELECT `+local("created_at")+` AS day, SUM(IF(action='refund',-amount,amount)) AS amount, SUM(IF(action='refund',-cost,cost)) AS cost
+		FROM did_orders WHERE created_at>=? AND action IN ('buy','renew','refund')`+cdrScope+` GROUP BY `+local("created_at"), append([]any{fromS}, scopeArgs...)...)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -293,7 +296,7 @@ func (a *API) numbersOverview(w http.ResponseWriter, r *http.Request) {
 		kpi["acd"] = k.secs / k.answered
 	}
 	out := map[string]any{"numbers": nums, "kpi": kpi, "series": series, "by_provider": provs, "by_customer": custs, "recur_payers": payers,
-		"recur_next": next, "range": rng, "days": days, "as_of": time.Now().UTC().Format("2006-01-02 15:04") + " UTC"}
+		"recur_next": next, "range": rng, "days": days, "as_of": time.Now().UTC().Format(time.RFC3339)}
 	if hidePricesFor(r) {
 		stripCosts(out)
 		out["costs_hidden"] = true
@@ -434,7 +437,7 @@ func (a *API) numberAction(w http.ResponseWriter, r *http.Request) {
 		refunded, err = a.releaseNumberRefund(ctx, id, 0, by)
 		msg = "Number is back in stock."
 		if refunded > 0 {
-			msg = fmt.Sprintf("Number is back in stock. $%s paid for it was given back to the customer.", money2(refunded))
+			msg = fmt.Sprintf("Number is back in stock. %s paid for it was given back to the customer.", currency.Text(refunded, currency.Code()))
 		}
 	default:
 		fail(w, http.StatusBadRequest, "Unknown action.")
@@ -479,7 +482,7 @@ func (a *API) assignNumber(ctx context.Context, id, custID int64, by string) (st
 			return "", err
 		}
 	}
-	today := time.Now().UTC()
+	today := clock.Date(time.Now())
 	if kyc {
 		_, err = tx.ExecContext(ctx, `UPDATE dids SET customer_id=?, status='reserved', reserved_at=UTC_TIMESTAMP(), next_bill_on=NULL, bill_day=0,
 			dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='' WHERE id=?`, custID, id)
@@ -528,7 +531,7 @@ func (a *API) activateNumber(ctx context.Context, id int64, by, note string) (st
 	if !cust.Valid {
 		return "", badInput("Give the number to a customer first.")
 	}
-	today := time.Now().UTC()
+	today := clock.Date(time.Now())
 	var what string
 	switch status {
 	case "reserved":

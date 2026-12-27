@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"anycall-switch/internal/anycall"
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/money"
@@ -259,6 +261,19 @@ func (a *API) numberSaved(ctx context.Context, id int64, old map[string]any) err
 		return err
 	}
 	if !cust.Valid {
+		if old != nil && intOf(old["customer_id"]) > 0 {
+			tx, err := a.DB.BeginTx(ctx, nil)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if err := anycall.Restock(ctx, tx, "id", id); err != nil {
+				return err
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+		}
 		if status == "blocked" {
 			_, err := a.DB.ExecContext(ctx, `UPDATE dids SET dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='', next_bill_on=NULL, bill_day=0, reserved_at=NULL WHERE id=?`, id)
 			return err
@@ -281,7 +296,7 @@ func (a *API) numberSaved(ctx context.Context, id int64, old map[string]any) err
 	}
 	if cust.Int64 != oldCust {
 		if !next.Valid {
-			next = sql.NullTime{Time: time.Now().UTC(), Valid: true} // the billing job takes the first month within a minute
+			next = sql.NullTime{Time: clock.Date(time.Now()), Valid: true} // the billing job takes the first month within a minute
 		}
 		if status == "available" {
 			status = "active"
@@ -384,6 +399,9 @@ func (a *API) releaseNumberRefund(ctx context.Context, id, custID int64, by stri
 	newStatus := "available"
 	if status == "blocked" {
 		newStatus = "blocked"
+	}
+	if err := anycall.Restock(ctx, tx, "id", id); err != nil {
+		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE dids SET customer_id=NULL, status=?, dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='',
 		next_bill_on=NULL, bill_day=0, reserved_at=NULL WHERE id=?`, newStatus, id); err != nil {
@@ -636,7 +654,7 @@ func (a *API) portalNumberBuy(w http.ResponseWriter, r *http.Request) {
 		if pr.Setup > 0 {
 			what = "Setup and the first month cost"
 		}
-		fail(w, http.StatusPaymentRequired, fmt.Sprintf("Not enough money. %s $%s and you have $%s. Top up first.", what, money2(price), money2(avail)))
+		fail(w, http.StatusPaymentRequired, fmt.Sprintf("Not enough money. %s %s and you have %s. Top up first.", what, currency.Text(price, currency.Code()), currency.Text(avail, currency.Code())))
 		return
 	}
 	if price > 0 && avail-dialer.Held(cid) < price {
@@ -672,7 +690,7 @@ func (a *API) portalNumberBuy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	today := time.Now().UTC()
+	today := clock.Date(time.Now())
 	next := jobs.NextBill(today, today.Day())
 	orderNote := "Bought in the portal. First month paid."
 	if kyc {

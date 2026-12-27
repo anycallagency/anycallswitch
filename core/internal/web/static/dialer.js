@@ -119,9 +119,9 @@ async function pageAiSetup(root) {
     { name: "ai_default_voice", label: "Default voice", type: "select", options: [["", "ElevenLabs default"]] },
     { name: "ai_sip_host", label: "ElevenLabs SIP address", placeholder: d.ai_sip_host, help: "Where calls to AI agents are sent." },
     { type: "heading", label: "Prices" },
-    { name: "ai_sell_per_min", label: "AI sell price / min ($)", type: "money", help: "Default for new agents, for customers without an AI plan. Charged per started minute." },
-    money ? { name: "ai_cost_per_min", label: "AI cost / min ($)", type: "money", help: "What your AI provider (Any Call or ElevenLabs) charges you per minute, for margin reports." } : null,
-    { name: "campaign_fee_per_1k", label: "Campaign fee per 1,000 numbers ($)", type: "money", help: "Charged per number dialled, on its first attempt. 0 for none." },
+    { name: "ai_sell_per_min", label: `AI sell price / min (${MONEY.code})`, type: "money", help: "Default for new agents, for customers without an AI plan. Charged per started minute." },
+    money ? { name: "ai_cost_per_min", label: `AI cost / min (${MONEY.code})`, type: "money", help: "What your AI provider (Any Call or ElevenLabs) charges you per minute, for margin reports." } : null,
+    { name: "campaign_fee_per_1k", label: `Campaign fee per 1,000 numbers (${MONEY.code})`, type: "money", help: "Charged per number dialled, on its first attempt. 0 for none." },
     { type: "heading", label: "Customers" },
     { name: "ai_customers", label: "Customers may create AI agents", type: "select", options: [["1", "Yes"], ["0", "No"]] },
     { name: "campaign_customers", label: "Customers may run campaigns", type: "select", options: [["1", "Yes"], ["0", "No"]] },
@@ -167,7 +167,7 @@ async function pageAiSetup(root) {
       const r = await api("POST", "ai/test");
       if (r.provider === "anycall") {
         result.replaceChildren(h("span", { class: "badge " + (r.plan_active ? "ok" : "warn") }, r.plan_active ? "Any Call AI ready" : "No active AI plan"),
-          ` AI plan ${r.tier || "—"}${r.plan && r.plan.per_min_rate ? " · " + fmtRate(r.plan.per_min_rate) + " / min" : ""} · ${fmtInt(r.agents)} agents · ${fmtInt(r.voices)} voices in your Any Call account.`,
+          ` AI plan ${r.tier || "—"}${r.plan && r.plan.per_min_rate ? " · " + Number(r.plan.per_min_rate).toFixed(4) + " " + (r.plan.currency || "USD") + " / min" : ""} · ${fmtInt(r.agents)} agents · ${fmtInt(r.voices)} voices in your Any Call account.`,
           r.plan_active ? null : " Subscribe to an AI plan in your Any Call portal (AI → Plans) before agents can take calls.");
       } else {
         result.replaceChildren(h("span", { class: "badge ok" }, "Key works"), ` Plan ${r.tier || "—"} · ${fmtInt(r.characters_used)} of ${fmtInt(r.characters_limit)} characters used this month.`);

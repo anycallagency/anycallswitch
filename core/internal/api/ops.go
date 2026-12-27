@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/text"
 )
@@ -151,9 +152,9 @@ func (a *API) checks(w http.ResponseWriter, r *http.Request) {
 		case len(list) == 0:
 			add("Backups", "warn", "No backup yet. Make one from the Backups page.")
 		case time.Since(list[0].Created) > 36*time.Hour:
-			add("Backups", "warn", "The newest backup is "+list[0].Created.Format("2006-01-02 15:04")+" UTC, more than a day old.")
+			add("Backups", "warn", "The newest backup is "+clock.Text(list[0].Created)+", more than a day old.")
 		default:
-			add("Backups", "ok", fmt.Sprintf("Newest: %s UTC (%d kept).", list[0].Created.Format("2006-01-02 15:04"), len(list)))
+			add("Backups", "ok", fmt.Sprintf("Newest: %s (%d kept).", clock.Text(list[0].Created), len(list)))
 		}
 	}
 

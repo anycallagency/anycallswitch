@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 )
 
@@ -63,7 +64,7 @@ func Subscribe(ctx context.Context, db *sql.DB, custID, planID int64, by, note s
 	}
 	if f > 0 {
 		if avail, err := Available(ctx, tx, custID); err != nil || avail < f {
-			return 0, fmt.Errorf("Not enough balance for the first month (needs $%s, available $%s). Add balance first.", f.String(), avail.String())
+			return 0, fmt.Errorf("Not enough balance for the first month (needs %s, available %s). Add balance first.", currency.Exact(f, currency.Code()), currency.Exact(avail, currency.Code()))
 		}
 		if err := ChargeTx(ctx, tx, custID, -f, "ai", "AI plan "+name+": first month", true); err != nil {
 			return 0, err

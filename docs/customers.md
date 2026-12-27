@@ -46,7 +46,7 @@ The portal is off for a new customer, also when an email is set. Turn it on as d
 | **Rate plan** | No plan (cannot call) | If the plan has a starting credit, it is added once when you create the customer |
 | **Credit limit** | 0 | Postpaid only. How far below zero the balance may go |
 | **Low-balance alert at** | From Settings | An alert is sent when the balance falls below this amount. See [Billing](billing.md#low-balance-alerts) |
-| **Currency** | USD | A three-letter code. Amounts are not converted, so keep your prices and your customers in one currency |
+| **Currency** | The [switch's currency](settings.md#currency) | A three-letter code. Amounts are not converted, so keep your prices and your customers in one currency |
 
 ### Limits
 
@@ -55,7 +55,7 @@ The portal is off for a new customer, also when an email is set. Turn it on as d
 | **Calls at once** | 0, no limit | Outgoing and incoming calls of all lines together. Calls between the customer's own lines do not count |
 | **New calls per second** | 0, no limit | How many outgoing calls may start within one second |
 | **Most SIP accounts** | 0, no limit | How many lines the customer may have |
-| **Account ends on** | Empty, never | The customer can still call on this day (UTC). After it, calls the customer makes are refused with "Account expired on" and the date. Incoming calls to their numbers go on. To stop both, suspend the customer |
+| **Account ends on** | Empty, never | The customer can still call on this day, in the switch's [time zone](settings.md#time-zone). After it, calls the customer makes are refused with "Account expired on" and the date. Incoming calls to their numbers go on. To stop both, suspend the customer |
 | **Number rules** | Off | **Block numbers on the list** or **Allow only numbers on the list**. The list is on the customer's **Security** tab |
 | **Account manager** | None | The staff member who looks after this customer |
 | **Status** | Active | **Active** or **Suspended (all lines stop)** |

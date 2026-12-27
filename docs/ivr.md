@@ -22,7 +22,7 @@ An IVR belongs to one customer. It can use only the SIP accounts, recordings and
 | Start with | What you get |
 |---|---|
 | **Menu** | Key 1 rings the customer's first active SIP account, key 2 takes a message. No key also leads to the message |
-| **Office hours** | Rings the SIP account from Monday to Friday, 09:00 to 17:00, and takes a message at other times. Set your own time zone: it starts with UTC |
+| **Office hours** | Rings the SIP account from Monday to Friday, 09:00 to 17:00, and takes a message at other times. Check the time zone: it starts with the switch's [time zone](settings.md#time-zone) or, when none is chosen, your browser's |
 | **Empty** | A blank drawing |
 
 3. Click **Create**. The drawing opens.
@@ -84,7 +84,7 @@ An IVR can have up to 60 steps, and a customer up to 100 IVRs. Very long texts c
 
 ### Office hours
 
-- Choose the **Time zone** first. A new IVR from **Office hours** starts with the time zone of your browser. Summer time is followed by itself.
+- Choose the **Time zone** first. A new IVR from **Office hours** starts with the switch's [time zone](settings.md#time-zone) or, when none is chosen, your browser's. Summer time is followed by itself.
 - Each day can have up to 6 opening times. A time that ends earlier than it starts goes on until the next day, for example 22:00 to 02:00. It belongs to the day on which it starts.
 - Up to 100 dates can be added under **Closed on these dates**. The whole day counts as closed. Holidays do not repeat, so add them again each year.
 
@@ -173,7 +173,7 @@ On **Numbers > Voicemail** you can listen, download, mark a message as heard or 
 
 ### Notice by email
 
-Enter an address in **Mail new messages to** in the step. An email then tells the caller, the number, the time in UTC and the length, and where to listen. **The message itself is not attached.** This needs a working [mail server](branding-and-mail.md#mail). If the mail fails, the switch tries 5 times in all, over 12 hours, and then writes a system event. The text of this email cannot be changed on **Email templates**.
+Enter an address in **Mail new messages to** in the step. An email then tells the caller, the number, the time and the length, and where to listen. **The message itself is not attached.** This needs a working [mail server](branding-and-mail.md#mail). If the mail fails, the switch tries 5 times in all, over 12 hours, and then writes a system event. The text of this email cannot be changed on **Email templates**.
 
 ### How long messages stay
 

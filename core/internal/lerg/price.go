@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/rating"
 	"anycall-switch/internal/store"
@@ -509,7 +510,7 @@ func loadRules(ctx context.Context, db store.Querier, annex int64) ([]rule, erro
 	rows, err := db.QueryContext(ctx, `SELECT id, name, kind, mode, amount, origin_cc, dest_cc, dest_prefix, npa, nxx, jurisdiction, billing_type
 		FROM surcharges s WHERE s.annex_id=? AND s.status='active'
 		AND s.version_id=(SELECT v.id FROM surcharge_versions v WHERE v.annex_id=s.annex_id AND v.state='published' ORDER BY v.version DESC LIMIT 1)
-		AND (s.effective_from IS NULL OR s.effective_from<=CURDATE()) AND (s.effective_to IS NULL OR s.effective_to>CURDATE())
+		AND (s.effective_from IS NULL OR s.effective_from<=`+clock.SQLToday()+`) AND (s.effective_to IS NULL OR s.effective_to>`+clock.SQLToday()+`)
 		ORDER BY s.priority DESC, s.id LIMIT 2000`, annex)
 	if err != nil {
 		return nil, err

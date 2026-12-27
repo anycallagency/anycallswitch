@@ -110,7 +110,7 @@ An announcement is a card at the top of the customer portal, for example for mai
 | **Button link**, **Button label** | An optional button. The link must start with `https://` or `http://` |
 | **Style** | News, Good news or Warning |
 | **Picture** | Optional, up to 1 MB |
-| **Show from (optional)**, **Hide after (optional)** | Optional start and end, in your local time |
+| **Show from (optional)**, **Hide after (optional)** | Optional start and end, in the switch's [time zone](settings.md#time-zone) (your local time until you choose one) |
 | **Pin to top** | Keeps it above the others |
 | **Active** | Off hides it |
 

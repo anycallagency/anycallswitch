@@ -15,7 +15,7 @@ const secActionLabel = (a) => (SEC_ACTIONS.find(([k]) => k === a) || [a, a || "â
 const secDash = () => h("span", { class: "sec-faint" }, "â€”");
 const secInt = (v) => Number(v || 0).toLocaleString("en-US");
 const secPlural = (n, one, many) => `${secInt(n)} ${Number(n) === 1 ? one : many || one + "s"}`;
-const secTZ = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "your local time"; } catch { return "your local time"; } };
+const secTZ = () => { if (ZONE) return ZONE.replace(/_/g, " "); try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "your local time"; } catch { return "your local time"; } };
 
 /* secHead: badges beside the page title, and (when given) the description line under it. */
 function secHead(badges, sub) {
@@ -533,7 +533,7 @@ const secIPOff = ["nodot", "IP lookups off", "No IP information provider is set 
 
 async function pageAcctSecurity(root) {
   secHead([["info", "Admin only"], secIPOff],
-    "Signups, logins and sessions across every staff, customer, reseller and app account. Counts are for today (UTC), computed by the database over the whole platform. Each tile opens the list it was counted from.");
+    `Signups, logins and sessions across every staff, customer, reseller and app account. Counts are for today (${ZONE || "UTC"}), computed by the database over the whole platform. Each tile opens the list it was counted from.`);
   const d = await GET("security/overview");
   const box = h("div");
   root.replaceChildren(h("div", { class: "sec" },

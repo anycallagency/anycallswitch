@@ -23,12 +23,37 @@ Some settings have their own screens: [Branding, mail and announcements](brandin
 | **Invoice number starts with** | The first part of every receipt and credit note number | `INV-` |
 | **Next invoice number** | The number the next receipt gets | 1 |
 | **Low-balance alert for new customers** | New customers are warned once their balance drops below this amount. You can change it per customer | 1 |
+| **Time zone** | The clock the whole switch runs on. See [Time zone](#time-zone) | Not chosen |
+| **Currency** | The currency of balances, plans, rates and invoices. See [Currency](#currency) | USD |
 | **Google Translate button** | Shows the translate button on the panel, the portal and both sign-in pages. When off, the pages load nothing from Google | On |
 
 Two warnings:
 
 - **SIP address for customers:** use a name only if it points straight at this server. A name behind a web proxy such as Cloudflare does not work for phones.
 - **Next invoice number:** do not set it back to a number that you have already used. Many countries have rules for invoice numbers. Ask your accountant.
+
+### Time zone
+
+These follow the time zone you choose:
+
+- "today", "this month" and the days in reports and lists
+- the monthly fee of numbers
+- the limit of texts per day and the limit of marketing emails per day
+- the hour of the daily backup
+- the calling hours of campaigns
+- the times that staff, customers and resellers see, and the times in emails.
+
+Stored records do not change. After you choose another zone, the reports show the same calls on the days of that zone.
+
+Until you choose one, days are counted in UTC, pages show times in the time zone of each browser, and calling hours follow the server's own clock. The office hours of an IVR have their own time zone in the step.
+
+### Currency
+
+Choose the currency before you add customers. **Amounts are never converted**: when you change USD to EUR, a balance of 10.00 USD becomes 10.00 EUR. The same goes for plans, rates, fees and old records. Customers and resellers whose account is in the old currency change to the new one.
+
+Any Call's own prices for numbers, texts and eSIM are in US dollars. For another currency, enter how much 1 US dollar is in it, for example 0.92 for EUR. The switch turns Any Call's prices into your currency with that rate, then adds your markup. The rate does not change by itself: enter a new one when the exchange rate moves. Prices of numbers that customers already have stay as they are.
+
+Your Any Call account itself stays in US dollars. Check that your card or PayPal account accepts the new currency.
 
 ## Default provider
 

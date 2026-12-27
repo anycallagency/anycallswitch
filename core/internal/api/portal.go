@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
 )
@@ -430,8 +431,6 @@ func (a *API) baseURL(r *http.Request) string {
 
 func cents(m money.Micro) int64 { return int64(math.Round(float64(m) / 1e4)) }
 
-func centsString(c int64) string { return fmt.Sprintf("%d.%02d", c/100, c%100) }
-
 // portalPay starts a top-up: Stripe and PayPal return a page to send the customer to;
 // a manual method records the customer's reference for staff to approve.
 func (a *API) portalPay(w http.ResponseWriter, r *http.Request) {
@@ -455,8 +454,13 @@ func (a *API) portalPay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	amt = money.Micro(cents(amt) * 10000) // whole cents only
+	var cur string
+	a.DB.QueryRowContext(r.Context(), `SELECT currency FROM customers WHERE id=?`, cid).Scan(&cur)
+	if cur == "" {
+		cur = currency.Code()
+	}
 	if amt < m.Min || (m.Max > 0 && amt > m.Max) {
-		fail(w, http.StatusBadRequest, fmt.Sprintf("With %s you can pay from $%s to $%s.", m.Name, money2(m.Min), money2(m.Max)))
+		fail(w, http.StatusBadRequest, fmt.Sprintf("With %s you can pay from %s to %s.", m.Name, currency.Text(m.Min, cur), currency.Text(m.Max, cur)))
 		return
 	}
 	fee := money.Micro(cents(money.Micro(float64(amt)*m.FeePct/100)) * 10000)
@@ -476,16 +480,11 @@ func (a *API) portalPay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pid, _ := res.LastInsertId()
-	var currency string
-	a.DB.QueryRowContext(r.Context(), `SELECT currency FROM customers WHERE id=?`, cid).Scan(&currency)
-	if currency == "" {
-		currency = "USD"
-	}
 	switch m.Provider {
 	case "manual":
 		ok(w, map[string]any{"pending": true, "message": "Thank you. We will add the money once we confirm your payment."})
 	case "stripe":
-		url, ref, err := a.stripeCheckout(r, m, pid, amt+fee, currency)
+		url, ref, err := a.stripeCheckout(r, m, pid, amt+fee, cur)
 		if err != nil {
 			log.Printf("stripe checkout for payment %d: %v", pid, err)
 			a.DB.ExecContext(r.Context(), `UPDATE payments SET status='failed', note=? WHERE id=?`, trimTo(err.Error(), 255), pid)
@@ -495,7 +494,7 @@ func (a *API) portalPay(w http.ResponseWriter, r *http.Request) {
 		a.DB.ExecContext(r.Context(), `UPDATE payments SET provider_ref=? WHERE id=?`, ref, pid)
 		ok(w, map[string]any{"redirect": url})
 	case "paypal":
-		url, ref, err := a.paypalOrder(r, m, pid, amt+fee, currency)
+		url, ref, err := a.paypalOrder(r, m, pid, amt+fee, cur)
 		if err != nil {
 			log.Printf("paypal order for payment %d: %v", pid, err)
 			a.DB.ExecContext(r.Context(), `UPDATE payments SET status='failed', note=? WHERE id=?`, trimTo(err.Error(), 255), pid)
@@ -509,7 +508,7 @@ func (a *API) portalPay(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- Stripe
 
-func (a *API) stripeCheckout(r *http.Request, m payMethod, pid int64, total money.Micro, currency string) (string, string, error) {
+func (a *API) stripeCheckout(r *http.Request, m payMethod, pid int64, total money.Micro, cur string) (string, string, error) {
 	base := a.baseURL(r)
 	form := url.Values{
 		"mode":                                   {"payment"},
@@ -518,8 +517,8 @@ func (a *API) stripeCheckout(r *http.Request, m payMethod, pid int64, total mone
 		"success_url":                            {base + "/portal#payments?paid=1"},
 		"cancel_url":                             {base + "/portal#topup"},
 		"line_items[0][quantity]":                {"1"},
-		"line_items[0][price_data][currency]":    {strings.ToLower(currency)},
-		"line_items[0][price_data][unit_amount]": {strconv.FormatInt(cents(total), 10)},
+		"line_items[0][price_data][currency]":    {strings.ToLower(cur)},
+		"line_items[0][price_data][unit_amount]": {strconv.FormatInt(currency.StripeUnits(total, strings.ToUpper(cur)), 10)},
 		"line_items[0][price_data][product_data][name]": {"Account top-up"},
 	}
 	req, _ := http.NewRequestWithContext(r.Context(), "POST", a.StripeAPI+"/v1/checkout/sessions", strings.NewReader(form.Encode()))
@@ -605,6 +604,7 @@ func (a *API) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 				Ref           string `json:"client_reference_id"`
 				PaymentStatus string `json:"payment_status"`
 				AmountTotal   int64  `json:"amount_total"`
+				Currency      string `json:"currency"`
 			} `json:"object"`
 		} `json:"data"`
 	}
@@ -616,15 +616,25 @@ func (a *API) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	if (ev.Type == "checkout.session.completed" || ev.Type == "checkout.session.async_payment_succeeded") && o.PaymentStatus == "paid" {
 		pid, _ := strconv.ParseInt(o.Ref, 10, 64)
 		var ref sql.NullString
-		var amt, fee string
-		err := a.DB.QueryRowContext(r.Context(), `SELECT provider_ref, amount, fee FROM payments WHERE id=? AND provider='stripe'`, pid).Scan(&ref, &amt, &fee)
+		var amt, fee, status, cur string
+		err := a.DB.QueryRowContext(r.Context(), `SELECT p.provider_ref, p.amount, p.fee, p.status, COALESCE(c.currency,'') FROM payments p
+			LEFT JOIN customers c ON c.id=p.customer_id WHERE p.id=? AND p.provider='stripe'`, pid).Scan(&ref, &amt, &fee, &status, &cur)
+		cur = strings.ToUpper(strings.TrimSpace(cur)) // older versions let staff type "usd"
+		got := strings.ToUpper(o.Currency)
+		if got == "" {
+			got = cur
+		}
 		a1, _ := money.Parse(amt)
 		f1, _ := money.Parse(fee)
 		switch {
 		case err != nil || ref.String != o.ID:
 			log.Printf("stripe webhook: session %s does not match payment %d", o.ID, pid)
-		case o.AmountTotal != cents(a1+f1):
-			log.Printf("stripe webhook: payment %d paid %d cents, expected %d", pid, o.AmountTotal, cents(a1+f1))
+		case o.AmountTotal != currency.StripeUnits(a1+f1, got):
+			log.Printf("stripe webhook: payment %d paid %d %s units, expected %d", pid, o.AmountTotal, got, currency.StripeUnits(a1+f1, got))
+		case cur != "" && got != cur: // the customer's currency changed while the payment page was open
+			if status != "paid" {
+				a.wrongCurrency(r.Context(), pid, "Stripe", got, cur)
+			}
 		default:
 			err := a.settlePayment(r.Context(), pid, o.ID, "stripe")
 			if errors.Is(err, errCustomerGone) {
@@ -641,6 +651,14 @@ func (a *API) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ok(w, map[string]bool{"received": true})
+}
+
+// wrongCurrency keeps a payment that arrived in another currency than the customer's account has now out of the
+// balance, and tells staff: 100 USD must not become 100 of something else.
+func (a *API) wrongCurrency(ctx context.Context, pid int64, provider, got, want string) {
+	note := fmt.Sprintf("Paid at %s in %s, but the account is in %s now. Credit it by hand or refund it there.", provider, got, want)
+	a.DB.ExecContext(ctx, `UPDATE payments SET note=? WHERE id=?`, note, pid)
+	a.sysEvent(ctx, "warning", "payments", fmt.Sprintf("Payment #%d: %s", pid, note))
 }
 
 // ---------------------------------------------------------------- PayPal (Orders v2)
@@ -695,14 +713,14 @@ func (a *API) paypalCall(ctx context.Context, m payMethod, path string, payload 
 	return res.StatusCode, json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
 }
 
-func (a *API) paypalOrder(r *http.Request, m payMethod, pid int64, total money.Micro, currency string) (string, string, error) {
+func (a *API) paypalOrder(r *http.Request, m payMethod, pid int64, total money.Micro, cur string) (string, string, error) {
 	base := a.baseURL(r)
 	pidS := strconv.FormatInt(pid, 10)
 	payload := map[string]any{
 		"intent": "CAPTURE",
 		"purchase_units": []map[string]any{{
 			"reference_id": pidS, "custom_id": pidS, "description": "Account top-up",
-			"amount": map[string]string{"currency_code": strings.ToUpper(currency), "value": centsString(cents(total))},
+			"amount": map[string]string{"currency_code": strings.ToUpper(cur), "value": currency.PayPalAmount(total, strings.ToUpper(cur))},
 		}},
 		"application_context": map[string]string{"return_url": base + "/api/pay/paypal/return", "cancel_url": base + "/portal#topup",
 			"user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING"},
@@ -734,9 +752,9 @@ func (a *API) paypalReturn(w http.ResponseWriter, r *http.Request) {
 	order := r.URL.Query().Get("token")
 	back := a.baseURL(r) + "/portal#payments"
 	var pid, mid, cid int64
-	var amt, fee, status string
-	err := a.DB.QueryRowContext(r.Context(), `SELECT id, payment_method_id, customer_id, amount, fee, status FROM payments WHERE provider='paypal' AND provider_ref=?`, order).
-		Scan(&pid, &mid, &cid, &amt, &fee, &status)
+	var amt, fee, status, note string
+	err := a.DB.QueryRowContext(r.Context(), `SELECT id, payment_method_id, customer_id, amount, fee, status, COALESCE(note,'') FROM payments WHERE provider='paypal' AND provider_ref=?`, order).
+		Scan(&pid, &mid, &cid, &amt, &fee, &status, &note)
 	// PayPal takes the money at the capture below: not when the customer is deleted meanwhile
 	if err != nil || order == "" || (status != "paid" && isDeletedCustomer(r.Context(), a.DB, cid)) {
 		http.Redirect(w, r, back+"?paid=0", http.StatusSeeOther)
@@ -744,6 +762,10 @@ func (a *API) paypalReturn(w http.ResponseWriter, r *http.Request) {
 	}
 	if status == "paid" {
 		http.Redirect(w, r, back+"?paid=1", http.StatusSeeOther)
+		return
+	}
+	if status == "pending" && strings.HasPrefix(note, "Paid at PayPal in ") { // wrongCurrency: the money was taken already
+		http.Redirect(w, r, back+"?paid=review", http.StatusSeeOther)
 		return
 	}
 	m, err := a.method(r.Context(), mid)
@@ -759,7 +781,8 @@ func (a *API) paypalReturn(w http.ResponseWriter, r *http.Request) {
 					ID     string `json:"id"`
 					Status string `json:"status"`
 					Amount struct {
-						Value string `json:"value"`
+						Value    string `json:"value"`
+						Currency string `json:"currency_code"`
 					} `json:"amount"`
 				} `json:"captures"`
 			} `json:"payments"`
@@ -768,22 +791,37 @@ func (a *API) paypalReturn(w http.ResponseWriter, r *http.Request) {
 	code, err := a.paypalCall(r.Context(), m, "/v2/checkout/orders/"+url.PathEscape(order)+"/capture", nil, &out)
 	a1, _ := money.Parse(amt)
 	f1, _ := money.Parse(fee)
-	paid := false
+	paid, review := false, false
 	if err == nil && (code == 200 || code == 201) && out.Status == "COMPLETED" && len(out.PurchaseUnits) > 0 && len(out.PurchaseUnits[0].Payments.Captures) > 0 {
 		c := out.PurchaseUnits[0].Payments.Captures[0]
 		got, _ := money.Parse(c.Amount.Value)
-		if c.Status == "COMPLETED" && cents(got) == cents(a1+f1) {
+		var cur string
+		a.DB.QueryRowContext(r.Context(), `SELECT currency FROM customers WHERE id=?`, cid).Scan(&cur)
+		cur = strings.ToUpper(strings.TrimSpace(cur))
+		in := strings.ToUpper(c.Amount.Currency)
+		if in == "" {
+			in = cur
+		}
+		want, _ := money.Parse(currency.PayPalAmount(a1+f1, in))
+		if c.Status == "COMPLETED" && got == want && cur != "" && in != cur {
+			a.wrongCurrency(r.Context(), pid, "PayPal", in, cur)
+			review = true
+		} else if c.Status == "COMPLETED" && got == want {
 			if err := a.settlePayment(r.Context(), pid, order, "paypal"); err == nil || errors.Is(err, errAlreadyPaid) {
 				paid = true
 			}
 		} else {
-			log.Printf("paypal: payment %d capture %s status %s amount %s, expected %s", pid, c.ID, c.Status, c.Amount.Value, centsString(cents(a1+f1)))
+			log.Printf("paypal: payment %d capture %s status %s amount %s, expected %s", pid, c.ID, c.Status, c.Amount.Value, want)
 		}
 	} else {
 		log.Printf("paypal: capture of order for payment %d failed (%d): %v", pid, code, err)
 	}
 	if paid {
 		http.Redirect(w, r, back+"?paid=1", http.StatusSeeOther)
+		return
+	}
+	if review {
+		http.Redirect(w, r, back+"?paid=review", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, back+"?paid=0", http.StatusSeeOther)

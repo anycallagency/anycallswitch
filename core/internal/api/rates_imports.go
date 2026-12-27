@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/lerg"
 	"anycall-switch/internal/money"
 )
@@ -72,8 +73,8 @@ func rtImportInput(w http.ResponseWriter, r *http.Request) (string, []byte, lerg
 	}
 	o.Country = strings.ToUpper(strings.TrimSpace(q.Get("country")))
 	o.Currency = strings.ToUpper(strings.TrimSpace(q.Get("currency")))
-	if o.Currency != "" && o.Currency != rtCurrency && kind != lerg.KindLERG && kind != lerg.KindSurcharges {
-		fail(w, http.StatusBadRequest, "This switch bills in "+rtCurrency+". Convert the file's prices to "+rtCurrency+" before importing it.")
+	if o.Currency != "" && o.Currency != currency.Code() && kind != lerg.KindLERG && kind != lerg.KindSurcharges {
+		fail(w, http.StatusBadRequest, "This switch bills in "+currency.Code()+". Convert the file's prices to "+currency.Code()+" before importing it.")
 		return "", nil, lerg.Options{}, false
 	}
 	switch q.Get("on_reject") {
@@ -105,9 +106,6 @@ func rtImportInput(w http.ResponseWriter, r *http.Request) (string, []byte, lerg
 	}
 	return kind, body, o, true
 }
-
-// rtCurrency is the currency the switch bills in. Prices are stored in it; nothing converts them.
-const rtCurrency = "USD"
 
 func (a *API) rtImportPreview(w http.ResponseWriter, r *http.Request) {
 	kind, body, o, okIn := rtImportInput(w, r)
@@ -229,7 +227,7 @@ func (a *API) rtTarget(ctx context.Context, kind string, r *http.Request) (lerg.
 			}
 			cur := strings.ToUpper(strings.TrimSpace(q.Get("currency")))
 			if len(cur) != 3 {
-				cur = "USD"
+				cur = currency.Code()
 			}
 			if err := a.DB.QueryRowContext(ctx, `SELECT id FROM surcharge_annexes WHERE name=?`, name).Scan(&t.AnnexID); err == sql.ErrNoRows {
 				res, err := a.DB.ExecContext(ctx, `INSERT INTO surcharge_annexes (name, provider_id, currency) VALUES (?,?,?)`, name, provider, cur)

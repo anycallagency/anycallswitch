@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/notify"
 	"anycall-switch/internal/store"
@@ -44,10 +46,18 @@ func (r *Runner) Run(ctx context.Context) {
 
 // Tick does one round of work. Each part is protected so one failure does not stop the rest.
 func (r *Runner) Tick(ctx context.Context, now time.Time) {
+	currency.Changing.Lock()
 	set, err := store.Settings(ctx, r.DB)
+	if err == nil {
+		currency.Load(set) // another way in (a restored backup) may have changed it, and the time zone below
+	}
+	currency.Changing.Unlock()
 	if err != nil {
 		log.Printf("jobs: settings: %v", err)
 		return
+	}
+	if err := clock.Set(set["timezone"]); err != nil {
+		log.Printf("jobs: %v", err)
 	}
 	safe := func(name string, fn func() error) {
 		defer func() {
@@ -84,8 +94,8 @@ func (r *Runner) Tick(ctx context.Context, now time.Time) {
 	}
 	if r.Backups != nil {
 		hour, _ := strconv.Atoi(set["backup_hour"])
-		day := now.Format("2006-01-02")
-		if now.Hour() == hour && r.lastBackup != day {
+		day := clock.Day(now)
+		if backupDue(now, hour) && r.lastBackup != day {
 			r.lastBackup = day
 			safe("backup", func() error {
 				name, err := r.Backups.Create(ctx)
@@ -99,6 +109,20 @@ func (r *Runner) Tick(ctx context.Context, now time.Time) {
 		}
 	}
 }
+
+// backupDue says whether now is in the hour after the daily backup time, on the switch's own clock. On the
+// day the clocks skip that hour the backup runs right after the change.
+func backupDue(now time.Time, hour int) bool {
+	y, m, d := now.In(clock.Loc()).Date()
+	at := time.Date(y, m, d, hour, 0, 0, 0, clock.Loc())
+	if first := clock.DayStart(now, 0); at.Before(first) {
+		at = first // midnight itself is skipped
+	}
+	since := now.Sub(at)
+	return since >= 0 && since < time.Hour
+}
+
+func amount(v float64) string { return currency.Text(money.FromFloat(v), currency.Code()) }
 
 // Archive moves call records older than cdr_archive_days to cdrs_archive and
 // deletes everything older than cdr_keep_days.
@@ -159,7 +183,7 @@ func (r *Runner) LowBalance(ctx context.Context) error {
 	if _, err := r.DB.ExecContext(ctx, `UPDATE customers SET low_balance_sent_at=NULL WHERE low_balance_sent_at IS NOT NULL AND balance >= low_balance_alert`); err != nil {
 		return err
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT id, name, email, balance, telegram_chat_id FROM customers
+	rows, err := r.DB.QueryContext(ctx, `SELECT id, name, email, balance, telegram_chat_id, currency FROM customers
 		WHERE status='active' AND low_balance_alert > 0 AND balance < low_balance_alert AND low_balance_sent_at IS NULL
 		AND (email<>'' OR telegram_chat_id<>'') LIMIT 50`)
 	if err != nil {
@@ -168,17 +192,18 @@ func (r *Runner) LowBalance(ctx context.Context) error {
 	type cust struct {
 		id                   int64
 		name, email, bal, tg string
+		cur                  string
 	}
 	var list []cust
 	for rows.Next() {
 		var c cust
-		rows.Scan(&c.id, &c.name, &c.email, &c.bal, &c.tg)
+		rows.Scan(&c.id, &c.name, &c.email, &c.bal, &c.tg, &c.cur)
 		list = append(list, c)
 	}
 	rows.Close()
 	for _, c := range list {
 		b, _ := money.Parse(c.bal)
-		vars := map[string]string{"name": c.name, "balance": "$" + money2(b)}
+		vars := map[string]string{"name": c.name, "balance": currency.Text(b, c.cur)}
 		if c.email != "" {
 			r.Notify.Template(ctx, "low_balance", c.email, vars)
 		}
@@ -238,7 +263,7 @@ func (r *Runner) Alarms(ctx context.Context, now time.Time, set map[string]strin
 		if !tripped || (a.LastFired.Valid && now.Sub(a.LastFired.Time) < time.Duration(max(a.Period, 5))*time.Minute) {
 			continue
 		}
-		vars := map[string]string{"alarm": text, "value": value, "time": now.Format("2006-01-02 15:04 UTC"), "company": set["company_name"]}
+		vars := map[string]string{"alarm": text, "value": value, "time": clock.Text(now), "company": set["company_name"]}
 		for _, to := range strings.Split(a.Email, ",") {
 			if to = strings.TrimSpace(to); to != "" {
 				r.Notify.Template(ctx, "alarm", to, vars)
@@ -320,7 +345,7 @@ func (r *Runner) Check(ctx context.Context, a Alarm, now time.Time) (bool, strin
 		var name, bal string
 		rows.Scan(&name, &bal)
 		b, _ := strconv.ParseFloat(bal, 64)
-		return b < a.Threshold, fmt.Sprintf("%s: $%.2f", name, b), fmt.Sprintf("Carrier %s balance is under $%.2f.", name, a.Threshold), nil
+		return b < a.Threshold, fmt.Sprintf("%s: %s", name, amount(b)), fmt.Sprintf("Carrier %s balance is under %s.", name, amount(a.Threshold)), nil
 	case "failed_logins":
 		var n int64
 		if err := r.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action IN ('login_failed','portal_login_failed') AND created_at >= ?`, since).Scan(&n); err != nil {

@@ -69,8 +69,8 @@ func TestIPAllowed(t *testing.T) {
 
 func TestCents(t *testing.T) {
 	m, _ := money.Parse("10.305")
-	if cents(m) != 1031 || centsString(1031) != "10.31" || centsString(5) != "0.05" {
-		t.Fatal(cents(m), centsString(1031))
+	if cents(m) != 1031 {
+		t.Fatal(cents(m))
 	}
 }
 

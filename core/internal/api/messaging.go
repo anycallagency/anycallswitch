@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/messaging"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
@@ -289,7 +290,7 @@ func (a *API) smsOverview(w http.ResponseWriter, r *http.Request) {
 	var revenue, cost string
 	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(direction='out' AND status IN ('sent','delivered','failed')),0), COALESCE(SUM(status='delivered'),0),
 		COALESCE(SUM(status='failed'),0), COALESCE(SUM(direction='in'),0), COALESCE(SUM(IF(refunded=0, price, 0)),0), COALESCE(SUM(cost),0)
-		FROM sms_messages WHERE created_at >= UTC_DATE()`).Scan(&sent, &delivered, &failed, &received, &revenue, &cost)
+		FROM sms_messages WHERE created_at >= `+clock.SQLDayStart(0)).Scan(&sent, &delivered, &failed, &received, &revenue, &cost)
 	a.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sms_messages WHERE status IN ('queued','sending')),
 		(SELECT COUNT(*) FROM sms_providers WHERE status='active'), (SELECT COUNT(*) FROM sms_routes), (SELECT COUNT(*) FROM sms_prices)`).
 		Scan(&queued, &providers, &routes, &prices)
@@ -304,20 +305,21 @@ func (a *API) smsOverview(w http.ResponseWriter, r *http.Request) {
 	var monthRev, monthCost string
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sms_providers`).Scan(&allProviders)
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(IF(refunded=0, price, 0)),0), COALESCE(SUM(cost),0) FROM sms_messages
-		WHERE direction='out' AND created_at >= UTC_DATE() - INTERVAL 29 DAY`).Scan(&monthN, &monthRev, &monthCost)
+		WHERE direction='out' AND created_at >= `+clock.SQLDayStart(29)).Scan(&monthN, &monthRev, &monthCost)
 
 	// the last 14 days, one column each
 	byDay := make([]map[string]any, 14)
 	idx := map[string]int{}
-	start := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -13)
+	start, since := clock.Date(time.Now()).AddDate(0, 0, -13), clock.DayStart(time.Now(), -13)
+	local := "DATE(" + clock.SQLLocal("created_at", since, time.Now()) + ")"
 	for i := range byDay {
 		d := start.AddDate(0, 0, i).Format("2006-01-02")
 		idx[d] = i
 		byDay[i] = map[string]any{"day": d, "sent": int64(0), "delivered": int64(0), "failed": int64(0), "pending": int64(0), "received": int64(0)}
 	}
-	if rows, err := queryRows(ctx, a.DB, `SELECT DATE(created_at) AS day, SUM(direction='out') AS sent, SUM(status='delivered') AS delivered,
+	if rows, err := queryRows(ctx, a.DB, `SELECT `+local+` AS day, SUM(direction='out') AS sent, SUM(status='delivered') AS delivered,
 			SUM(status='failed') AS failed, SUM(direction='out' AND status IN ('queued','sending','sent')) AS pending, SUM(direction='in') AS received
-		FROM sms_messages WHERE created_at >= ? GROUP BY DATE(created_at)`, start.Format("2006-01-02")); err == nil {
+		FROM sms_messages WHERE created_at >= ? GROUP BY `+local, since); err == nil {
 		for _, x := range rows {
 			day := fmt.Sprint(x["day"])
 			if len(day) > 10 {
@@ -333,7 +335,7 @@ func (a *API) smsOverview(w http.ResponseWriter, r *http.Request) {
 	// each provider over 30 days
 	provs, _ := queryRows(ctx, a.DB, `SELECT p.id, p.name, p.status, COUNT(m.id) AS sent, COALESCE(SUM(m.status='delivered'),0) AS delivered,
 			COALESCE(SUM(IF(m.refunded=0, m.price, 0)),0) - COALESCE(SUM(m.cost),0) AS profit
-		FROM sms_providers p LEFT JOIN sms_messages m ON m.provider_id=p.id AND m.direction='out' AND m.created_at >= UTC_DATE() - INTERVAL 29 DAY
+		FROM sms_providers p LEFT JOIN sms_messages m ON m.provider_id=p.id AND m.direction='out' AND m.created_at >= `+clock.SQLDayStart(29)+`
 		GROUP BY p.id ORDER BY p.name`)
 	for _, p := range provs {
 		p["enabled"] = p["status"] == "active"
@@ -344,7 +346,7 @@ func (a *API) smsOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	// where texts go: the longest price prefix names the country
 	dests := []map[string]any{}
-	if rows, err := queryRows(ctx, a.DB, `SELECT recipient, COUNT(*) AS n FROM sms_messages WHERE direction='out' AND created_at >= UTC_DATE() - INTERVAL 29 DAY
+	if rows, err := queryRows(ctx, a.DB, `SELECT recipient, COUNT(*) AS n FROM sms_messages WHERE direction='out' AND created_at >= `+clock.SQLDayStart(29)+`
 			GROUP BY recipient ORDER BY n DESC LIMIT 5000`); err == nil {
 		names, _ := queryRows(ctx, a.DB, `SELECT prefix, country FROM sms_prices`)
 		count := map[string]int64{}
@@ -401,11 +403,11 @@ func (a *API) smsMessages(w http.ResponseWriter, r *http.Request) {
 	if v := qv.Get("problem"); v == "1" {
 		where = append(where, "m.status='failed'")
 	}
-	if t, err := time.Parse("2006-01-02", qv.Get("from")); err == nil {
-		where, args = append(where, "m.created_at >= ?"), append(args, t.Format("2006-01-02"))
+	if t, err := clock.Parse(qv.Get("from")); err == nil {
+		where, args = append(where, "m.created_at >= ?"), append(args, t)
 	}
-	if t, err := time.Parse("2006-01-02", qv.Get("to")); err == nil {
-		where, args = append(where, "m.created_at < ?"), append(args, t.AddDate(0, 0, 1).Format("2006-01-02"))
+	if t, err := clock.Parse(qv.Get("to")); err == nil {
+		where, args = append(where, "m.created_at < ?"), append(args, clock.DayStart(t, 1))
 	}
 	sw, sa := custScope(r, "m.customer_id")
 	args = append(args, sa...)

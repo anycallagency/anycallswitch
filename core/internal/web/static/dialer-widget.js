@@ -816,7 +816,7 @@ function dialerWidget(root, opts = {}) {
     if (!res.rows.length) { recent.replaceChildren(h("div", { class: "wd-empty" }, h("b", {}, "No calls from this account yet."), "Calls you place show here.")); return; }
     const groups = [];
     for (const r of res.rows) {
-      const day = String(r.started_at).slice(0, 10);
+      const day = dayKey(r.started_at);
       const g = groups[groups.length - 1];
       if (g && g.day === day) g.rows.push(r); else groups.push({ day, rows: [r] });
     }
@@ -829,7 +829,7 @@ function dialerWidget(root, opts = {}) {
         const who = inbound ? r.src : r.dst;
         return h("button", { type: "button", class: "wd-rc" + (ok ? "" : " miss"), title: "Put this number in the dialer", onclick: () => { if (st.call === "none") { num.value = who; st.number = who; st.tab = "keypad"; paint(); } } },
           h("span", { class: "wd-ri" }, dlIcon(!ok && inbound ? "missed" : inbound ? "in" : "out")),
-          h("span", { class: "wd-rm" }, h("b", { class: "mono" }, who), h("small", { class: "muted" }, `${inbound ? (ok ? "incoming" : "missed") : "outgoing"} · ${String(fmtTime(r.started_at)).slice(11, 16)}`)),
+          h("span", { class: "wd-rm" }, h("b", { class: "mono" }, who), h("small", { class: "muted" }, `${inbound ? (ok ? "incoming" : "missed") : "outgoing"} · ${hhmm(r.started_at)}`)),
           h("span", { class: "wd-rd mono" + (ok ? "" : " bad") }, ok ? fmtDur(r.billsec) : result(r.disposition)));
       }))),
     res.has_more ? h("div", { class: "wd-more" }, h("button", { type: "button", class: "btn small", onclick: () => { st.recentLimit += 20; loadRecent(); } }, "Load more")) : null);
@@ -1139,8 +1139,8 @@ async function dlAgentForm(ctx, row, reload, info) {
     { name: "max_seconds", label: "Max call length (seconds)", type: "number", help: acAgent ? "From 30 to 3600 at Any Call. The agent ends the call at this length." : "From 15 to 7200. The agent ends the call at this length." },
     acAgent ? null : { name: "sip_uri", label: "AI SIP address", placeholder: "15551234567", help: "The agent's phone number in ElevenLabs. Campaigns connect calls to it." },
     ctx.portal ? null : { type: "heading", label: "Billing" },
-    ctx.portal ? null : { name: "sell_per_min", label: "Sell price / min ($)", type: "money", help: "Charged to the owner per started minute, unless an AI plan sets the price." },
-    dlNoCost(ctx) ? null : { name: "cost_per_min", label: "Your cost / min ($)", type: "money", help: "Provider cost, for margin reports." },
+    ctx.portal ? null : { name: "sell_per_min", label: `Sell price / min (${MONEY.code})`, type: "money", help: "Charged to the owner per started minute, unless an AI plan sets the price." },
+    dlNoCost(ctx) ? null : { name: "cost_per_min", label: `Your cost / min (${MONEY.code})`, type: "money", help: "Provider cost, for margin reports." },
   ], { ...r, customer_id: r.customer_id ?? "", enabled: r.status !== "disabled" });
   // voice preview and example instructions
   const prev = h("audio", { controls: true, preload: "none", class: "dl-prev", hidden: true });
@@ -1402,8 +1402,7 @@ async function dlCampaignForm(ctx, row, reload, info) {
   const conc = inp("max_concurrent", r.max_concurrent, { type: "number", min: "1", max: "20" });
   const attempts = inp("attempts", r.attempts, { type: "number", min: "1", max: "5" });
   const retry = inp("retry_minutes", r.retry_minutes, { type: "number", min: "1" });
-  const localISO = (v) => { if (!v) return ""; const d = new Date(v); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
-  const startAt = inp("start_at", localISO(r.start_at), { type: "datetime-local" });
+  const startAt = inp("start_at", toLocalInput(r.start_at), { type: "datetime-local" });
   const hFrom = inp("hours_from", (r.hours_from || "").slice(0, 5), { type: "time" });
   const hTo = inp("hours_to", (r.hours_to || "").slice(0, 5), { type: "time" });
   const fee = ctx.portal ? null : inp("fee_per_call", r.fee_per_call ?? (Number(info.fee_per_call) ? info.fee_per_call : ""), { inputmode: "decimal", placeholder: "0.0002" });
@@ -1440,10 +1439,10 @@ async function dlCampaignForm(ctx, row, reload, info) {
     dlField("Attempts per number", attempts, "From 1 to 5."),
     dlField("Minutes between attempts", retry),
     dlField("Start at (optional)", startAt, "Leave empty to start when you press ▶."),
-    dlField("Calling hours from", hFrom, "Server time. Leave both empty to call at any hour."),
+    dlField("Calling hours from", hFrom, `${ZONE ? ZONE.replace(/_/g, " ") + " time" : "Server time"}. Leave both empty to call at any hour.`),
     dlField("Calling hours to", hTo),
     fee ? dlSec("Billing") : null,
-    fee ? dlField("Fee per number dialled ($)", fee, "Charged once per number, on its first attempt. Call minutes are billed by the plan.") : null);
+    fee ? dlField(`Fee per number dialled (${MONEY.code})`, fee, "Charged once per number, on its first attempt. Call minutes are billed by the plan.") : null);
   const sync = () => {
     const ai = answer.value === "ai";
     dlShow(agent, ai);
@@ -1467,7 +1466,7 @@ async function dlCampaignForm(ctx, row, reload, info) {
       agent_id: Number(agent.value) || 0, message_type: mtype.value, message_text: mtext.value, voice_id: voice.value, press1_action: p1.value,
       press1_target: p1.value === "number" ? p1num.value : p1.value === "sip" ? p1sip.value : "", press1_agent_id: Number(p1agent.value) || 0,
       caller_id: callerId.value, cps: Number(cps.value) || 1, max_concurrent: Number(conc.value) || 1, attempts: Number(attempts.value) || 1,
-      retry_minutes: Number(retry.value) || 30, start_at: startAt.value ? new Date(startAt.value).toISOString() : "", hours_from: hFrom.value, hours_to: hTo.value,
+      retry_minutes: Number(retry.value) || 30, start_at: fromLocalInput(startAt.value), hours_from: hFrom.value, hours_to: hTo.value,
     };
     if (owner) v.customer_id = Number(owner.value) || 0;
     if (fee) v.fee_per_call = fee.value || "0";
@@ -1526,7 +1525,7 @@ async function dlCampaignView(ctx, id, reloadList, info) {
         h("div", {}, h("span", {}, "Answer with"), h("b", {}, c.answer_with === "ai" ? `AI agent: ${c.agent || "—"}` : `${DL_LABEL[c.message_type]} message`)),
         c.answer_with === "ivr" ? h("div", {}, h("span", {}, "Press 1"), h("b", {}, c.press1_action === "ai" ? `AI agent: ${c.press1_agent || "—"}` : c.press1_action === "none" ? "Hang up" : `${DL_LABEL[c.press1_action]}: ${c.press1_target}`)) : null,
         h("div", {}, h("span", {}, "Pacing"), h("b", {}, `${Number(c.cps)} calls/s · ${c.max_concurrent} at once · ${c.attempts} attempt${Number(c.attempts) > 1 ? "s" : ""}`)),
-        h("div", {}, h("span", {}, "Calling hours"), h("b", {}, c.hours_from ? `${String(c.hours_from).slice(0, 5)}–${String(c.hours_to).slice(0, 5)} server time (now ${d.server_time})` : "Any time")),
+        h("div", {}, h("span", {}, "Calling hours"), h("b", {}, c.hours_from ? `${String(c.hours_from).slice(0, 5)}–${String(c.hours_to).slice(0, 5)} ${ZONE || "server time"} (now ${d.server_time})` : "Any time")),
         c.list_name ? h("div", {}, h("span", {}, "Contact list"), h("b", {}, c.list_name)) : null),
       c.answer_with === "ivr" ? h("div", { class: "dl-audio" },
         Number(c.has_audio) ? h("audio", { controls: true, preload: "none", src: `${base}campaigns/${id}/audio.wav?v=${encodeURIComponent(c.audio_name || "")}` })
@@ -1743,8 +1742,8 @@ function dlPlanForm(ctx, row, reload) {
     { name: "name", label: "Plan name", required: true, placeholder: "AI Starter" },
     { name: "description", label: "Description", placeholder: "Shown to customers on the AI plans page.", help: "One line about who the plan is for." },
     { type: "heading", label: "Price" },
-    { name: "monthly_fee", label: "Monthly fee ($)", type: "money", help: "Charged on assignment, then every month." },
-    { name: "per_min_rate", label: "Per-minute rate ($)", type: "money", help: "Sell price once the included minutes are used up." },
+    { name: "monthly_fee", label: `Monthly fee (${MONEY.code})`, type: "money", help: "Charged on assignment, then every month." },
+    { name: "per_min_rate", label: `Per-minute rate (${MONEY.code})`, type: "money", help: "Sell price once the included minutes are used up." },
     { name: "included_minutes", label: "Included minutes / month", type: "number", help: "0 = none; minutes beyond this bill at the per-minute rate." },
     { type: "heading", label: "Limits" },
     { name: "max_concurrent", label: "Concurrent AI calls", type: "number",

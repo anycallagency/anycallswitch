@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/store"
 )
 
@@ -43,6 +44,9 @@ func (a *API) loadTranslate() {
 }
 
 func (a *API) settingsSaved(in map[string]string) {
+	if v, ok := in["timezone"]; ok {
+		clock.Set(v)
+	}
 	if v, ok := in["translate_button"]; ok {
 		a.translateOff.Store(v == "0")
 	}

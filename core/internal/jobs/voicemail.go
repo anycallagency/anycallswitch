@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/ivr"
 )
 
@@ -108,7 +109,7 @@ func voicemailText(m voicemailMail, set map[string]string) (subject, body string
 		}
 	}
 	return VoicemailSubject + caller, fmt.Sprintf("Hello %s,\n\nA caller left you a voicemail message.\n\nFrom: %s\nTo: %s\nTime: %s\nLength: %d:%02d\n\n%s\n\n%s",
-		m.name, caller, strings.TrimPrefix(m.number, "+"), m.at.UTC().Format("2006-01-02 15:04 UTC"), m.seconds/60, m.seconds%60, where, set["company_name"])
+		m.name, caller, strings.TrimPrefix(m.number, "+"), clock.Text(m.at), m.seconds/60, m.seconds%60, where, set["company_name"])
 }
 
 // trimVoicemails deletes the oldest heard messages of mailboxes that hold too many. New ones are never touched.

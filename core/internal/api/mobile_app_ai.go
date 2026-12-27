@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/store"
 )
 
@@ -54,7 +56,7 @@ func (a *API) mbCurrency(r *http.Request, cust int64) string {
 	cur := ""
 	a.DB.QueryRowContext(r.Context(), `SELECT currency FROM customers WHERE id=?`, cust).Scan(&cur)
 	if cur == "" {
-		cur = "USD"
+		cur = currency.Code()
 	}
 	return cur
 }
@@ -369,11 +371,11 @@ func (a *API) mbAIPortal(w http.ResponseWriter, r *http.Request, au mbAuth) {
 		case "outbound":
 			where += " AND c.direction='out'"
 		}
-		if t, err := time.Parse("2006-01-02", q.Get("date_from")); err == nil {
+		if t, err := clock.Parse(q.Get("date_from")); err == nil {
 			where, args = where+" AND c.started_at>=?", append(args, t)
 		}
-		if t, err := time.Parse("2006-01-02", q.Get("date_to")); err == nil {
-			where, args = where+" AND c.started_at<?", append(args, t.Add(24*time.Hour))
+		if t, err := clock.Parse(q.Get("date_to")); err == nil {
+			where, args = where+" AND c.started_at<?", append(args, clock.DayStart(t, 1))
 		}
 		total := dlCount(ctx, a.DB, `SELECT COUNT(*) FROM ai_calls c`+where, args...)
 		rows, _ := dlRows(ctx, a.DB, `SELECT `+mbAICallCols+mbAICallJoins+where+` ORDER BY c.started_at DESC, c.id DESC LIMIT ?`,

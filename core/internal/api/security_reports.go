@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"anycall-switch/internal/clock"
 )
 
 // Failed Calls and Blocked Calls: CDR views with their tiles computed over the whole filter, not the page.
@@ -137,7 +139,7 @@ func (a *API) cdrViewRows(w http.ResponseWriter, r *http.Request, where string, 
 				switch t := row[c].(type) {
 				case nil:
 				case time.Time:
-					rec[i] = t.UTC().Format("2006-01-02 15:04:05")
+					rec[i] = t.In(clock.Loc()).Format("2006-01-02 15:04:05")
 				default:
 					rec[i] = csvSafe(fmt.Sprint(t))
 				}

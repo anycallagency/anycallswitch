@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"anycall-switch/internal/clock"
 )
 
 var reNumeric = regexp.MustCompile(`^\+?[0-9]{3,16}$`)
@@ -35,10 +37,10 @@ func LoadLimits(ctx context.Context, q querier) Limits {
 	return l
 }
 
-// SentToday counts a customer's outgoing texts since midnight UTC.
+// SentToday counts a customer's outgoing texts since midnight (the switch's time zone).
 func SentToday(ctx context.Context, q querier, cust int64) int {
 	var n int
-	q.QueryRowContext(ctx, `SELECT COUNT(*) FROM sms_messages WHERE customer_id=? AND direction='out' AND created_at >= UTC_DATE()`, cust).Scan(&n)
+	q.QueryRowContext(ctx, `SELECT COUNT(*) FROM sms_messages WHERE customer_id=? AND direction='out' AND created_at >= `+clock.SQLDayStart(0), cust).Scan(&n)
 	return n
 }
 

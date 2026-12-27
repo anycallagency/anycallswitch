@@ -21,7 +21,7 @@ The method **Provider buy prices** shows only for staff who may edit trunks and 
 - A first line with column names is best. Without one, the columns must be in the order given below.
 - Write prices with a dot: `0.0125`, not `0,0125`.
 - Write prefixes with digits only: `44`, `1212`.
-- Prices must be in the currency you bill in. The import pages treat them as US dollars. Nothing is converted.
+- Prices must be in the currency you bill in. The import pages treat them as amounts in the [switch's currency](settings.md#currency). Nothing is converted.
 - Spreadsheet programs may shorten long numbers to a form with an E in it, or drop zeros at the start. Format those columns as text before saving.
 
 ## The import pages, step by step
@@ -80,7 +80,7 @@ Columns marked * are required. The order in the tables is the order for files wi
 |---|---|---|
 | prefix * | code, dial code, destination code | Digits, at most 20 |
 | description | destination, country, name | At most 80 characters |
-| rate * | price, sell, sell rate, rate per minute | Price per minute, 0 to 1000 |
+| rate * | price, sell, sell rate, rate per minute | Price per minute, 0 to 1000 US dollars, or that much in your currency |
 | inter | interstate, interstate rate | Interstate price |
 | intra | intrastate, intrastate rate | Intrastate price |
 | indet | indeterminate, indeterminate rate | Indeterminate price |
@@ -222,7 +222,7 @@ Only the newest import of a kind for a plan, trunk or other target can be revers
 |---|---|
 | MISSING_PREFIX, BAD_PREFIX | The prefix is empty, has other characters than digits, or more than 20 digits |
 | MISSING_RATE, BAD_RATE | The price is empty or not a number. Check for a decimal comma |
-| NEGATIVE_RATE, RATE_TOO_HIGH | The price is below 0 or above 1000 |
+| NEGATIVE_RATE, RATE_TOO_HIGH | The price is below 0 or above 1000 US dollars, or that much in your currency |
 | BAD_INCREMENT, BAD_INITIAL_BLOCK | Not a whole number in the allowed range |
 | BAD_NPANXX, BAD_NPA, BAD_NXX | Not three or six digits, or a part starts with 0 or 1 |
 | DUPLICATE_KEY | The same prefix, exchange or rule name is in the file twice. In a large file, not every repeat is found, and then the later line counts |

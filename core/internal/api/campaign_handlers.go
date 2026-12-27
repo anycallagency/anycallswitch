@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
@@ -397,7 +398,7 @@ func (a *API) campGet(w http.ResponseWriter, r *http.Request, s dscope) {
 	}
 	active := dlCount(ctx, a.DB, `SELECT COUNT(*) FROM campaign_calls WHERE campaign_id=? AND finished_at IS NULL AND status IN ('dialing','answered','pressed','optout')`, id)
 	ok(w, map[string]any{"campaign": c, "counts": counts, "active": active, "fees": fees, "call_charges": orZero(callCharges),
-		"billsec": billsec, "attempts": attempts, "server_time": time.Now().Format("15:04 MST")})
+		"billsec": billsec, "attempts": attempts, "server_time": time.Now().In(clock.Server()).Format("15:04 MST")})
 }
 
 type campIn struct {

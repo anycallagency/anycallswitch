@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/notify"
 	"anycall-switch/internal/store"
@@ -83,7 +84,7 @@ func sysFieldsOf(k, kind string) []string {
 // sampleVars fills every field with an example so previews read naturally.
 func sysSampleVars(set map[string]string) map[string]string {
 	return map[string]string{"name": "Alex Doe", "balance": "12.50", "amount": "25.00", "company": set["company_name"], "portal_url": set["portal_url"],
-		"alarm": "Answer rate below 40%", "value": "32%", "time": time.Now().UTC().Format("2006-01-02 15:04 UTC"), "ref": "T-000123",
+		"alarm": "Answer rate below 40%", "value": "32%", "time": clock.Text(time.Now()), "ref": "T-000123",
 		"subject": "No audio on calls to UK mobiles", "message": "We changed the route for these numbers. Please try again.", "status": "resolved",
 		"fault": "No audio", "priority": "normal", "lead_company": "Example Telecom", "event": "New ticket", "unsubscribe": strings.TrimRight(set["portal_url"], "/") + "/api/unsubscribe?e=…"}
 }
@@ -658,7 +659,7 @@ func (a *API) leadOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 	var queued, sentToday, failedToday, suppressed int64
-	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(status='queued'),0), COALESCE(SUM(status='sent' AND sent_at >= UTC_DATE()),0), COALESCE(SUM(status='failed' AND sent_at >= UTC_DATE()),0) FROM lead_sends`).
+	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(status='queued'),0), COALESCE(SUM(status='sent' AND sent_at >= `+clock.SQLDayStart(0)+`),0), COALESCE(SUM(status='failed' AND sent_at >= `+clock.SQLDayStart(0)+`),0) FROM lead_sends`).
 		Scan(&queued, &sentToday, &failedToday)
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM lead_suppress`).Scan(&suppressed)
 	set, _ := store.Settings(ctx, a.DB)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"anycall-switch/internal/clock"
 )
 
 var abuseCategories = []string{"robocall", "spam", "fraud", "spoofing", "harassment", "other"}
@@ -409,11 +411,11 @@ func (a *API) abuseCalls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to := at.AddDate(0, 0, -7), at.Add(24*time.Hour)
-	if t, err := time.ParseInLocation("2006-01-02", r.URL.Query().Get("from"), time.Local); err == nil {
+	if t, err := time.ParseInLocation("2006-01-02", r.URL.Query().Get("from"), clock.Server()); err == nil {
 		from = t
 	}
-	if t, err := time.ParseInLocation("2006-01-02", r.URL.Query().Get("to"), time.Local); err == nil {
-		to = t.Add(24 * time.Hour)
+	if t, err := time.ParseInLocation("2006-01-02", r.URL.Query().Get("to"), clock.Server()); err == nil {
+		to = t.AddDate(0, 0, 1)
 	}
 	if to.Sub(from) > 92*24*time.Hour {
 		fail(w, http.StatusBadRequest, "Search at most 92 days at a time.")

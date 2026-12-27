@@ -58,7 +58,7 @@ function psysTicketForm() {
   const scopeCards = h("div", { class: "sys-optcards three", role: "radiogroup", "aria-label": "Problem with" }, PSYS_SCOPES.map(([v, l, hint]) =>
     h("label", { class: "sys-optcard" }, h("input", { type: "radio", name: "psys-scope", value: v, checked: v === scope, onchange: () => { scope = v; paintSamples(); } }),
       h("span", {}, h("b", {}, l), h("small", {}, hint)))));
-  // sample rows: number + when it happened (the customer's own clock; sent as UTC with their zone)
+  // sample rows: number + when it happened (on the clock every time in the portal is shown in; sent as UTC with the zone)
   const rows = h("div", { class: "psys-samples" });
   const more = h("button", { class: "btn xs ghost", type: "button" }, icon("plus"), "Add another number");
   const addRow = () => {
@@ -83,10 +83,10 @@ function psysTicketForm() {
     err.hidden = true;
     const samples = scope === "ALL_CALLS" ? [] : [...rows.children].map((r) => {
       const [num, at] = r.querySelectorAll("input");
-      return { number: num.value.trim(), at: at.value ? new Date(at.value).toISOString() : "" };
+      return { number: num.value.trim(), at: fromLocalInput(at.value) };
     }).filter((s) => s.number);
-    let zone = "";
-    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* old browser */ }
+    let zone = ZONE;
+    if (!zone) try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { /* old browser */ }
     const b = e.currentTarget; b.textContent = "Creating…";
     try {
       const t = await papi("POST", "tickets", { scope, fault: fault.value, detected_by: detected.value, subject: subject.value.trim(), message: msg.value, samples, timezone: zone });
@@ -106,7 +106,7 @@ function psysTicketForm() {
       h("div", { class: "toolbar end" }, create))),
     h("div", {},
       steps("How it works", ["You open a ticket with the numbers that failed.", "We match them against your call records and trace the calls.", "We answer here and by email. Reply on the ticket until it is fixed."]),
-      steps("For the fastest fix", ["Give the exact number you dialed, with the country code.", "Give the time it happened — your local time is fine.", "Tell us what you heard: silence, a message, a busy tone."])));
+      steps("For the fastest fix", ["Give the exact number you dialed, with the country code.", "Give the time it happened — the same clock as in your call records.", "Tell us what you heard: silence, a message, a busy tone."])));
 }
 
 async function psysTicket(root, id, ctx) {

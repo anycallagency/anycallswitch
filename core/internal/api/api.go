@@ -23,6 +23,7 @@ import (
 
 	"anycall-switch/internal/agi"
 	"anycall-switch/internal/ami"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/notify"
@@ -201,6 +202,19 @@ func (a *API) resources() []*resource {
 			Check: func(ctx context.Context, r *http.Request, id int64, v map[string]any) error {
 				if _, set := v["account_manager_id"]; set && currentUser(r).OwnOnly {
 					return badInput("You can only manage your own customers, so you cannot change the account manager.")
+				}
+				if c, has := v["currency"].(string); has && strings.TrimSpace(c) != "" {
+					c = strings.ToUpper(strings.TrimSpace(c))
+					v["currency"] = c
+					if !currency.Known(c) {
+						var same int // older versions took any text: it stays valid while nobody changes it
+						a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM customers WHERE id=? AND currency=?`, id, c).Scan(&same)
+						if same == 0 {
+							return badInput("Currency must be a 3-letter code like USD or EUR.")
+						}
+					}
+				} else if has || id == 0 {
+					v["currency"] = currency.Code()
 				}
 				if e, ok := v["email"].(string); ok && e != "" && !strings.Contains(e, "@") {
 					return badInput("Email must be an address like name@example.com.")
@@ -645,6 +659,8 @@ func (a *API) Handler(panel fs.FS) http.Handler {
 	// system
 	mux.HandleFunc("GET /api/settings", g("settings", a.getSettings))
 	mux.HandleFunc("PUT /api/settings", g("settings", a.putSettings))
+	mux.HandleFunc("GET /api/settings/currency", g("settings", a.currencyGet))
+	mux.HandleFunc("PUT /api/settings/currency", g("settings", a.currencyPut))
 	mux.HandleFunc("GET /api/portal-sections", g("settings", a.portalSectionsGet))
 	mux.HandleFunc("PUT /api/portal-sections", g("settings", a.portalSectionsPut))
 	mux.HandleFunc("POST /api/settings/test-email", g("settings", a.testEmail))

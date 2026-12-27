@@ -212,20 +212,52 @@ const fmtInt = (v) => Number(v || 0).toLocaleString();
 const noPlus = (v) => (typeof v === "string" ? v.replace(/(^|[^\w+.:])\+(?=\d{6,15}(?![\d.]))/g, "$1") : v);
 const phoneNum = (n) => String(n ?? "").trim().replace(/^\+(?=[\d(])/, "");
 const pad2 = (n) => String(n).padStart(2, "0");
-const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/* The switch's time zone (Settings → General → Time zone). Empty until the admin chooses one: times then read in the
+   browser's own zone and the server's days are UTC days. setZone(name) is called with /api/brand's "timezone". */
+let ZONE = "", zoneFormat = null;
+function setZone(name) {
+  try {
+    zoneFormat = name ? new Intl.DateTimeFormat("en-US", { timeZone: name, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : null;
+    ZONE = name || "";
+  } catch { zoneFormat = null; ZONE = ""; } // a browser that does not know the zone keeps its own
+}
+// the wall clock of a moment: ["2026", "12", "28", "09", "05", "07"]
+const zoneParts = (d) => {
+  if (!zoneFormat) return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map(pad2);
+  const p = Object.fromEntries(zoneFormat.formatToParts(d).map((x) => [x.type, x.value]));
+  return [p.year, p.month, p.day, p.hour, p.minute, p.second];
+};
+const isoDay = (d) => zoneParts(d).slice(0, 3).join("-");
+const hms = (v) => zoneParts(new Date(v)).slice(3).join(":"); // "09:05:07"
+const hhmm = (v) => hms(v).slice(0, 5);
+// the server's calendar day a time falls on, to match the days it counts by
+const dayKey = (v) => { const d = new Date(v); return ZONE && v && !isNaN(d) && !/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? isoDay(d) : String(v || "").slice(0, 10); };
+// a datetime-local value for a moment, and the moment such a value stands for, in the same zone as every other time
+const toLocalInput = (v) => { const d = new Date(v); if (!v || isNaN(d)) return ""; const p = zoneParts(d); return `${p.slice(0, 3).join("-")}T${p[3]}:${p[4]}`; };
+const fromLocalInput = (v) => {
+  if (!v) return "";
+  if (!ZONE) return new Date(v).toISOString();
+  const want = Date.parse(v + "Z"); // the wall clock as if it were UTC
+  const off = (t) => { const p = zoneParts(new Date(t)); return Date.UTC(p[0], p[1] - 1, p[2], p[3], p[4], p[5]) - Math.floor(t / 1000) * 1000; };
+  let t = want - off(want - off(want)); // twice: the first guess may be on the other side of a clock change
+  if (toLocalInput(t) !== v.slice(0, 16)) t = want - off(want - 864e5); // an hour the clocks skip: the same time after the change
+  return new Date(t).toISOString();
+};
 const fmtTime = (v) => {
   if (!v) return "";
   const d = new Date(v);
   if (isNaN(d)) return String(v);
-  if (MONEY.style === "code") return `${isoDay(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (MONEY.style === "code") return `${isoDay(d)} ${hms(d)}`;
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: ZONE || undefined });
 };
 const fmtDate = (v) => {
   if (!v) return "";
   if (MONEY.style === "code" && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v);
   const d = new Date(v);
   if (isNaN(d)) return String(v);
-  return MONEY.style === "code" ? isoDay(d) : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const plain = ZONE && /^\d{4}-\d{2}-\d{2}(T00:00:00Z)?$/.test(String(v)); // a date without a time is that day in every zone
+  if (MONEY.style === "code") return plain ? String(v).slice(0, 10) : isoDay(d);
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: plain ? "UTC" : ZONE || undefined });
 };
 const fmtDur = (sec) => {
   sec = Math.max(0, Math.round(sec || 0));
@@ -238,8 +270,8 @@ const fmtAgo = (sec) => {
   if (sec < 172800) return `${Math.round(sec / 3600)} h`;
   return `${Math.round(sec / 86400)} days`;
 };
-const today = () => new Date().toISOString().slice(0, 10);
-const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const today = () => (ZONE ? isoDay(new Date()) : new Date().toISOString().slice(0, 10));
+const daysAgo = (n) => new Date(Date.parse(today()) - n * 864e5).toISOString().slice(0, 10);
 const BADGE = { active: "ok", ANSWERED: "ok", paid: "ok", sent: "ok", ok: "ok", good: "ok", "ON-NET": "ok",
   suspended: "err", FAILED: "err", "NO CREDIT": "err", "NO ROUTE": "err", CONGESTION: "err", BLOCKED: "err", failed: "err", bad: "err", cancelled: "",
   BUSY: "warn", "NO ANSWER": "warn", pending: "warn", watch: "warn", warn: "warn", unpaid: "warn" };
@@ -554,7 +586,7 @@ const fItems = (el) => {
     .map((o) => ({ value: o.value, label: o.textContent,
       count: counts ? (o.value === "" ? (counts.has("") ? counts.get("") : null) : (counts.get(o.value) ?? 0)) : (o.dataset.count != null ? Number(o.dataset.count) : null) }));
 };
-const fIsoDay = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
+const fIsoDay = (n) => { if (ZONE) return daysAgo(n); const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
 function filterModel(t) {
   const nodes = [].concat(t.filters || []).flat(Infinity).filter((n) => n instanceof Node);
   if (t.inline) return { inline: nodes, btn: null, pills: null };
@@ -1204,6 +1236,7 @@ function settingList(fields, values, o = {}) {
   const vals = { ...values };
   const show = (f) => {
     const v = vals[f.name];
+    if (f.show) return h("span", { class: "sv" }, f.show(vals));
     if (f.keepSecret || f.type === "password") return h("span", { class: "sv" + (v || vals["has_" + f.name] ? "" : " none") }, v || vals["has_" + f.name] ? "Saved" : "Not set");
     if (f.type === "select") { const m = (f.options || []).find(([x]) => String(x) === String(v ?? "")); return h("span", { class: "sv" }, m ? m[1] : (v || "—")); }
     if (v === undefined || v === null || v === "") return h("span", { class: "sv none" }, "—");
@@ -1219,6 +1252,7 @@ function settingList(fields, values, o = {}) {
         right.replaceChildren(h("span", { class: "sv-on" }, on ? "On" : "Off"), sw);
       } else {
         right.replaceChildren(show(f), o.editable === false || f.readonly ? null : h("button", { class: "lnk", type: "button", onclick: () => {
+          if (f.open) return f.open(vals, paint);
           const one = form([{ ...f, help: f.help }], vals);
           const close = drawer(f.label, one.el, [h("button", { class: "btn primary", type: "button", onclick: busy(async () => {
             const v = one.read();
@@ -1327,7 +1361,7 @@ function signinMeter() {
       h("div", {}, h("dt", {}, "Cost so far"), h("dd", {}, cost)),
       h("div", {}, h("dt", {}, "Balance lasts"), h("dd", {}, left))));
   let balance = 5, n = 0, t = 0, pause = 0;
-  const money4 = (v) => "$" + v.toFixed(4);
+  const money4 = (v) => (MONEY.code === "USD" ? "$" + v.toFixed(4) : `${v.toFixed(4)} ${MONEY.code}`);
   const span = (mins) => (mins >= 60 ? `${Math.floor(mins / 60)} h ${String(Math.floor(mins % 60)).padStart(2, "0")} min` : `${Math.floor(mins)} min`);
   function paint() {
     const c = SIGNIN_CALLS[n % SIGNIN_CALLS.length], spent = (c.rate / 60) * t;

@@ -40,7 +40,7 @@ On a phone, open the menu with the button in the header.
 | **Balances at risk** | Customers below zero. **Over limit** means a prepaid customer below zero, or a postpaid customer beyond the credit limit |
 | **Customers**, **Recent calls**, **Platform** | Short lists, and the state of Asterisk and the database |
 
-"Today" and "this month" use UTC days. Revenue is what calls and number rentals brought in, not the money customers paid you. For that, open **Billing > Transactions**. Cost and margin are hidden from staff whose role hides prices.
+"Today" and "this month" follow the switch's [time zone](settings.md#time-zone) (UTC days until you choose one). Revenue is what calls and number rentals brought in, not the money customers paid you. For that, open **Billing > Transactions**. Cost and margin are hidden from staff whose role hides prices.
 
 ## Find a page or a customer
 
@@ -132,7 +132,7 @@ Some secrets, such as a new API key, are shown one time only, with a **Copy** bu
 ## Numbers, money and times
 
 - Phone numbers are shown as digits only, for example 12125550123.
-- Lists show times in your browser's time zone. The daily backup hour is set in UTC.
+- Lists show times in the switch's [time zone](settings.md#time-zone). Until you choose one, they show times in your browser's time zone.
 - **Not available** on a figure means the value could not be read. It does not mean zero.
 
 ## Live figures

@@ -753,7 +753,7 @@ async function pageNumberPricing(root) {
     { label: "Monthly", key: "monthly_price", num: true, render: (o) => pr(o.monthly_price) },
     { label: "Conn.", key: "connect_price", num: true, render: (o) => pr(o.connect_price, 4) },
     { label: "Sell/min", key: "minute_price", num: true, render: (o) => pr(o.minute_price, 4) },
-    { label: "Cur", key: "cur", render: () => h("span", { class: "mono muted" }, "USD") },
+    { label: "Cur", key: "cur", render: () => h("span", { class: "mono muted" }, MONEY.code) },
     { label: "Note", key: "note", cls: "wrap", render: (o) => h("span", { class: "muted" }, o.note) },
   ];
   const acts = editable ? () => [

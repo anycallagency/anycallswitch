@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/pjsip"
 	"anycall-switch/internal/store"
@@ -96,12 +97,12 @@ func (a *API) receiptMail(custID int64, kind string, amt, after money.Micro) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		var name, email string
-		a.DB.QueryRowContext(ctx, `SELECT name, email FROM customers WHERE id=?`, custID).Scan(&name, &email)
+		var name, email, cur string
+		a.DB.QueryRowContext(ctx, `SELECT name, email, currency FROM customers WHERE id=?`, custID).Scan(&name, &email, &cur)
 		if email == "" {
 			return
 		}
-		a.Notify.Template(ctx, "topup", email, map[string]string{"name": name, "amount": "$" + money2(amt), "balance": "$" + money2(after)})
+		a.Notify.Template(ctx, "topup", email, map[string]string{"name": name, "amount": currency.Text(amt, cur), "balance": currency.Text(after, cur)})
 	}()
 }
 
@@ -772,9 +773,9 @@ func (a *API) bulkCustomers(w http.ResponseWriter, r *http.Request) {
 	created := 0
 	for i := 1; created < in.Count && i < in.Count+1000; i++ {
 		name := fmt.Sprintf("%s-%04d", in.NamePrefix, i)
-		res, err := a.DB.ExecContext(r.Context(), `INSERT INTO customers (name, billing, rate_plan_id, account_manager_id, low_balance_alert)
-			SELECT ?,?,?,?,? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM customers WHERE name=?)`,
-			name, in.Billing, plan, mgr, orZero(set["default_low_balance_alert"]), name)
+		res, err := a.DB.ExecContext(r.Context(), `INSERT INTO customers (name, billing, rate_plan_id, account_manager_id, low_balance_alert, currency)
+			SELECT ?,?,?,?,?,? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM customers WHERE name=?)`,
+			name, in.Billing, plan, mgr, orZero(set["default_low_balance_alert"]), currency.Code(), name)
 		if err != nil {
 			a.writeError(w, err)
 			return

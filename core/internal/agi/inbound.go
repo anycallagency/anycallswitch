@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/pjsip"
@@ -199,7 +200,7 @@ func (e *Engine) inbound(s *session) {
 	}
 	if maxSecs <= 0 {
 		e.mu.Unlock()
-		finish("NO CREDIT", causeRejected, "Not enough money for incoming calls. Available: $"+available.String()+".")
+		finish("NO CREDIT", causeRejected, "Not enough money for incoming calls. Available: "+currency.Exact(available, currency.Code())+".")
 		return
 	}
 	if d.custMax > 0 && e.custCh[d.custID] >= d.custMax {

@@ -61,9 +61,9 @@ Always save before you test. If you change the provider and press the test butto
 | **Default voice** | Used when an agent or message has no voice of its own. Without it, an agent uses the provider's voice, but a campaign message is refused with "Pick a voice for the message." The texts of IVRs always use this voice, and it must be one from ElevenLabs | Empty |
 | **IVR texts read out a day (characters)** | The most characters of new [IVR](ivr.md#texts) texts that are read for all customers together in 24 hours. They are billed on your ElevenLabs account. 0 for none | 100,000 |
 | **ElevenLabs SIP address** | Where calls to ElevenLabs agents are sent | Filled in for you |
-| **AI sell price / min ($)** | Starting price for new agents, for customers without an AI plan | |
-| **AI cost / min ($)** | What your AI provider charges you. Starting cost for new agents, used for margin figures | |
-| **Campaign fee per 1,000 numbers ($)** | Charged per number dialled, on its first attempt. 0 for none | |
+| **AI sell price / min** | Starting price for new agents, for customers without an AI plan | |
+| **AI cost / min** | What your AI provider charges you. Starting cost for new agents, used for margin figures | |
+| **Campaign fee per 1,000 numbers** | Charged per number dialled, on its first attempt. 0 for none | |
 | **Customers may create AI agents** | **No** hides all AI pages in the customer portal: AI plans, AI agents, AI call history and AI subscription | Yes |
 | **Customers may run campaigns** | **No** hides **Campaigns** in the customer portal, with its contact lists and do-not-call list | Yes |
 | **Most calls per second, per campaign** | Upper limit, 1 to 500 | 5 |
@@ -106,8 +106,8 @@ An agent is a voice with a greeting and a set of instructions.
 | **Transfer number (optional)** | The number the agent can pass the caller to |
 | **Max call length (seconds)** | 30 to 7200, default 600. Any Call agents: 30 to 3600 |
 | **AI SIP address** | ElevenLabs agents only: the agent's phone number in ElevenLabs |
-| **Sell price / min ($)** | What the owner pays without an AI plan |
-| **Your cost / min ($)** | Used for margin figures |
+| **Sell price / min** | What the owner pays without an AI plan |
+| **Your cost / min** | Used for margin figures |
 
 An ElevenLabs agent without an **AI SIP address** cannot be used in a campaign. The campaign refuses to start.
 
@@ -131,8 +131,8 @@ An AI plan is a monthly fee with a price per minute and, if you want, some inclu
 | Field | Notes |
 |---|---|
 | **Plan name**, **Description** | Customers see these |
-| **Monthly fee ($)** | Taken from the customer's balance |
-| **Per-minute rate ($)** | Price after the included minutes are used |
+| **Monthly fee** | Taken from the customer's balance |
+| **Per-minute rate** | Price after the included minutes are used |
 | **Included minutes / month** | 0 for none. Unused minutes do not carry over |
 | **Concurrent AI calls** | 0 means no limit, highest 500 |
 | **Customers may subscribe themselves** | Default yes |
@@ -221,9 +221,9 @@ After the message the switch waits 10 seconds for a key. Key 9 puts the number o
 | **Max simultaneous calls** | 1 to 20. The limits in AI Setup and in the customer's AI plan also apply | 2 |
 | **Attempts per number** | 1 to 5 | 1 |
 | **Minutes between attempts** | 1 to 1440 | 30 |
-| **Start at (optional)** | Date and time of your own computer's clock. The campaign must still be started | Empty |
-| **Calling hours from / to** | Server time. Fill in both or neither. Hours over midnight work | Any hour |
-| **Fee per number dialled ($)** | Charged once per number | From AI Setup |
+| **Start at (optional)** | Date and time in the switch's [time zone](settings.md#time-zone) (your own computer's clock until you choose one). The campaign must still be started | Empty |
+| **Calling hours from / to** | In the switch's [time zone](settings.md#time-zone) (the server's own clock until you choose one). Fill in both or neither. Hours over midnight work | Any hour |
+| **Fee per number dialled** | Charged once per number | From AI Setup |
 
 A phone rings for up to 45 seconds before the call counts as not answered.
 
@@ -312,7 +312,7 @@ If you allow it, customers have these pages in the portal: **AI plans**, **AI ag
 
 | Topic | What the switch does | What you must do |
 |---|---|---|
-| Calling hours | Follows the hours you enter, in server time, the same for every number | Set hours that are legal where the people live. Make one campaign per time zone |
+| Calling hours | Follows the hours you enter, in the switch's [time zone](settings.md#time-zone) (the server's own clock until you choose one), the same for every number | Set hours that are legal where the people live. Make one campaign per time zone |
 | Consent | Nothing | Call only people you are allowed to call, and keep the proof |
 | National do-not-call registers | Nothing | Check your list before you load it |
 | Opt-out | Key 9 in press 1 campaigns | Say it in the message. For AI agents, add requests to stop by hand to the do-not-call list |

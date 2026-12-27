@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/money"
 )
 
@@ -72,9 +73,9 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 		Revenue  string `json:"revenue"`
 		Profit   string `json:"profit"`
 	}
-	rows, err := a.DB.QueryContext(ctx, `SELECT DATE(started_at) d, COUNT(*), COALESCE(SUM(disposition='ANSWERED'),0),
+	rows, err := a.DB.QueryContext(ctx, `SELECT DATE(`+clock.SQLLocal("started_at", clock.DayStart(time.Now(), -13), time.Now())+`) d, COUNT(*), COALESCE(SUM(disposition='ANSWERED'),0),
 			ROUND(COALESCE(SUM(billsec),0)/60,1), COALESCE(SUM(charge),0), COALESCE(SUM(charge-cost),0)
-		FROM cdrs WHERE started_at >= UTC_DATE() - INTERVAL 13 DAY`+sw+` GROUP BY d ORDER BY d`, sa...)
+		FROM cdrs WHERE started_at >= `+clock.SQLDayStart(13)+sw+` GROUP BY d ORDER BY d`, sa...)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -95,7 +96,7 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 	var calls, answered, failed, billsec sql.NullInt64
 	var revenue, cost sql.NullString
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*), SUM(disposition='ANSWERED'), SUM(disposition NOT IN ('ANSWERED','BUSY','NO ANSWER','CANCEL','ON-NET')),
-		SUM(billsec), SUM(charge), SUM(cost) FROM cdrs WHERE started_at >= UTC_DATE()`+sw, sa...).
+		SUM(billsec), SUM(charge), SUM(cost) FROM cdrs WHERE started_at >= `+clock.SQLDayStart(0)+sw, sa...).
 		Scan(&calls, &answered, &failed, &billsec, &revenue, &cost)
 	rev, _ := money.Parse(orZero(revenue.String))
 	cst, _ := money.Parse(orZero(cost.String))
@@ -107,7 +108,7 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 	top := []map[string]any{}
 	ts, ta := custScope(r, "d.customer_id")
 	trows, err := a.DB.QueryContext(ctx, `SELECT d.customer_id, `+custNameSQL("c", "d.customer_id")+`, c.id IS NULL, COUNT(*), ROUND(COALESCE(SUM(d.billsec),0)/60,1), COALESCE(SUM(d.charge),0)
-		FROM cdrs d LEFT JOIN customers c ON c.id=d.customer_id WHERE d.customer_id IS NOT NULL AND d.started_at >= UTC_DATE()`+ts+`
+		FROM cdrs d LEFT JOIN customers c ON c.id=d.customer_id WHERE d.customer_id IS NOT NULL AND d.started_at >= `+clock.SQLDayStart(0)+ts+`
 		GROUP BY d.customer_id ORDER BY SUM(d.charge) DESC LIMIT 5`, ta...)
 	if err == nil {
 		for trows.Next() {
@@ -154,9 +155,10 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, to := dateRange(q.Get("from"), q.Get("to"))
-	period := map[string]string{"day": "DATE(d.started_at)", "month": "DATE_FORMAT(d.started_at,'%Y-%m')", "none": "''"}[q.Get("group")]
+	at := clock.SQLLocal("d.started_at", from, to)
+	period := map[string]string{"day": "DATE(" + at + ")", "month": "DATE_FORMAT(" + at + ",'%Y-%m')", "none": "''"}[q.Get("group")]
 	if period == "" {
-		period = "DATE(d.started_at)"
+		period = "DATE(" + at + ")"
 	}
 	keyExpr, join := "''", ""
 	switch q.Get("by") {

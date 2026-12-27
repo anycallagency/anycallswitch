@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"anycall-switch/internal/clock"
 )
 
 // Account Security: every staff and customer sign-in (Activity Log) and every signed-in session (Login Devices).
@@ -195,12 +197,12 @@ func (a *API) secOverview(w http.ResponseWriter, r *http.Request) {
 		a.DB.QueryRowContext(ctx, q, args...).Scan(&n)
 		return n.Int64
 	}
-	day := time.Now().UTC().Truncate(24 * time.Hour)
+	day := clock.DayStart(time.Now(), 0)
 	ev := func(t string, success int) int64 {
 		return count(`SELECT COUNT(*) FROM sec_login_events WHERE event_type=? AND success=? AND created_at>=?`, t, success, day)
 	}
 	today := map[string]int64{
-		"signups":       count(`SELECT COUNT(*) FROM customers WHERE created_at>=CURDATE()`),
+		"signups":       count(`SELECT COUNT(*) FROM customers WHERE created_at>=?`, day),
 		"logins":        ev("login_success", 1),
 		"failed_logins": ev("login_failed", 0),
 		"new_devices":   ev("new_device", 1),
@@ -210,7 +212,7 @@ func (a *API) secOverview(w http.ResponseWriter, r *http.Request) {
 		"active":  count(`SELECT COUNT(*) FROM sec_sessions x WHERE ` + secStatusSQL("active")),
 		"revoked": count(`SELECT COUNT(*) FROM sec_sessions x WHERE revoked_at IS NOT NULL`),
 	}
-	d := day.Format("2006-01-02")
+	d := clock.Day(day)
 	ok(w, map[string]any{"today": today, "sessions": sessions, "day": d, "ip_lookups": false,
 		"filters": map[string]map[string]string{
 			"logins":        {"event_type": "login_success", "from": d, "to": d},
@@ -256,13 +258,13 @@ func (a *API) secActivity(w http.ResponseWriter, r *http.Request) {
 		add("device_id LIKE ?", v+"%")
 	}
 	if v := qv.Get("from"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil {
+		if t, err := clock.Parse(v); err == nil {
 			add("created_at>=?", t)
 		}
 	}
 	if v := qv.Get("to"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil {
-			add("created_at<?", t.AddDate(0, 0, 1))
+		if t, err := clock.Parse(v); err == nil {
+			add("created_at<?", clock.DayStart(t, 1))
 		}
 	}
 	w2 := strings.Join(where, " AND ")

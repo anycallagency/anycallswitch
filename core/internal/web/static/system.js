@@ -19,9 +19,9 @@ const sysEdit = (screen = "system") => can(screen, "edit");
 // a server time: RFC 3339, or "YYYY-MM-DD HH:MM:SS" in UTC
 const sysUTC = (v) => (!v ? null : new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(v) ? String(v).replace(" ", "T") + "Z" : v));
 const sysTime = (v) => (v ? fmtTime(sysUTC(v)) : "");
-// a datetime-local value (the browser's time) from a server time, and back to UTC for the server
-const sysLocalInput = (v) => { const d = sysUTC(v); return d && !isNaN(d) ? `${isoDay(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}` : ""; };
-const sysToUTC = (v) => (v ? new Date(v).toISOString() : "");
+// a datetime-local value from a server time, and back to UTC for the server
+const sysLocalInput = (v) => toLocalInput(sysUTC(v));
+const sysToUTC = fromLocalInput;
 function sysBytes(n) {
   n = Number(n || 0);
   if (n >= 1 << 30) return (n / (1 << 30)).toFixed(1) + " GB";
@@ -294,7 +294,7 @@ async function pageAnnouncements(root) {
       h("div", { class: "fsec" }, h("span", {}, "Audience"), h("i")), audience, audErr,
       h("div", { class: "fsec" }, h("span", {}, "Picture"), h("i")), imgBox,
       h("div", { class: "fsec" }, h("span", {}, "When"), h("i")),
-      h("div", { class: "form" }, sysField("Show from (optional)", from, "Your local time. Empty shows it at once."), sysField("Hide after (optional)", until, "Empty keeps it until you switch it off.")),
+      h("div", { class: "form" }, sysField("Show from (optional)", from, `${ZONE ? ZONE.replace(/_/g, " ") + " time" : "Your local time"}. Empty shows it at once.`), sysField("Hide after (optional)", until, "Empty keeps it until you switch it off.")),
       h("div", { class: "sys-checks" }, h("label", { class: "check" }, pinned, "Pin to top"), h("label", { class: "check" }, active, "Active (visible now)")),
       edit ? h("div", { class: "toolbar end" }, clear, save) : null)));
   };
@@ -396,7 +396,7 @@ function sysPromoEdit(row, done) {
     { name: "code", label: "Code", required: true, readonly: !!row, placeholder: "SPRING25", help: row ? "The code cannot change: it may already be shared." : "3 to 32 letters, digits, - or _. Customers type it in their portal." },
     { name: "label", label: "Label", placeholder: "Spring campaign", help: "For you only. Customers never see it." },
     { type: "heading", label: "Reward" },
-    { name: "bonus_credit", label: "Bonus credit", type: "money", help: "Added to the balance once per customer. At most 1000." },
+    { name: "bonus_credit", label: "Bonus credit", type: "money", help: "Added to the balance once per customer." },
     { name: "max_uses", label: "Uses allowed", type: "number", help: "0 means no limit. Each customer can use a code once." },
     { type: "heading", label: "Availability" },
     { name: "expires_on", label: "Expires on", type: "date", help: "Last day it works. Empty never expires." },
@@ -1032,8 +1032,8 @@ async function pageRecordings(root) {
   root.replaceChildren(
     sysTiles([
       { label: "Recordings", value: fmtInt(info.count), sub: "WAV files on disk" }, { label: "Total size", value: sysBytes(info.total_bytes) },
-      { label: "Oldest", value: info.oldest ? fmtDate(info.oldest) : "—", caption: info.oldest ? fmtTime(info.oldest).slice(11) : "" },
-      { label: "Newest", value: info.newest ? fmtDate(info.newest) : "—", caption: info.newest ? fmtTime(info.newest).slice(11) : "" },
+      { label: "Oldest", value: info.oldest ? fmtDate(info.oldest) : "—", caption: info.oldest ? hms(info.oldest) : "" },
+      { label: "Newest", value: info.newest ? fmtDate(info.newest) : "—", caption: info.newest ? hms(info.newest) : "" },
       { label: "Disk used", value: `${d.used_pct}%`, caption: `${sysBytes(d.used_bytes)} of ${sysBytes(d.total_bytes)}`, tone },
       { label: "Disk free", value: sysBytes(d.free_bytes), caption: `${d.free_pct}% free`, tone },
     ]),

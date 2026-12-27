@@ -426,6 +426,7 @@ function portalShell() {
     content.insertBefore(paid === "1"
       ? h("div", { class: "ac-alert info", role: "status" }, h("div", {}, h("b", {}, "Thanks — waiting for the payment provider to confirm."),
         " Your balance updates automatically; there is no need to pay again or refresh."))
+      : paid === "review" ? h("div", { class: "ac-alert warn", role: "status" }, h("div", {}, h("b", {}, "We received your payment."), " Our team will add it to your balance. Do not pay again."))
       : h("div", { class: "ac-alert warn", role: "status" }, h("div", {}, h("b", {}, "Payment cancelled."), " Nothing was charged.")), pageRoot);
   }
   status();
@@ -763,7 +764,7 @@ async function liveCallsPage(root, ctx) {
         h("div", { class: "empty-text" }, `${e.message} This is not a report that you have no calls in progress.`)));
       return;
     }
-    kpis.replaceChildren(kpi("Calls in progress", fmtInt(d.count), `as of ${ts(new Date()).slice(11)}`),
+    kpis.replaceChildren(kpi("Calls in progress", fmtInt(d.count), `as of ${hms(new Date())}`),
       kpi("Your endpoints", fmtInt(d.endpoints), "SIP accounts"));
     body.replaceChildren(cards(table([
       { label: "Call ID", cls: "mono muted", render: (r) => r.id },
@@ -791,7 +792,7 @@ function addBalanceDialog(methods, done) {
   const online = methods.filter((m) => m.provider !== "manual");
   if (!online.length) { toast("Online top-up is not set up yet. See Payment Info for other ways to pay.", true); location.hash = "#/balance"; return; }
   let chosen = online[0];
-  const amount = h("input", { type: "text", inputmode: "decimal", placeholder: "25.00", "aria-label": "Amount in US dollars" });
+  const amount = h("input", { type: "text", inputmode: "decimal", placeholder: "25.00", "aria-label": `Amount in ${CUR()}` });
   const info = h("small", {});
   const picks = h("div", { class: "methods", role: "radiogroup", "aria-label": "How to pay" });
   let close = () => {};
@@ -813,7 +814,7 @@ function addBalanceDialog(methods, done) {
   paint();
   close = drawer("Add balance", h("div", { class: "form" },
     psec("Payment method"), h("div", { class: "field" }, picks, h("small", { class: "muted" }, "Card and PayPal payments are confirmed in a few seconds.")),
-    psec("Amount"), h("label", { class: "field" }, h("span", {}, "Amount in US dollars"), amount, info), presets,
+    psec("Amount"), h("label", { class: "field" }, h("span", {}, `Amount in ${CUR()}`), amount, info), presets,
     h("p", { class: "muted small" }, "Your balance is credited once the payment provider confirms — never before.")), [go],
     { sub: "Top up your wallet now. The amount is added as soon as the payment is confirmed." });
 }
@@ -1388,6 +1389,8 @@ window.portalShell = portalShell; // other modules may redraw the shell after a 
 // Branding: favicon, accent colour, company name, logo and version for the shell (Settings → Branding)
 P.brandReady = fetch("/api/brand").then((r) => r.json()).then((b) => {
   P.brand = b;
+  setZone(b.timezone);
+  if (!P.me) setMoneyStyle("symbol", b.currency);
   applyBrand({ favicon_url: b.favicon_url, accent: b.accent });
 }).catch(() => { /* defaults */ }).finally(() => {
   if (themePreset().id !== "amber") applyThemePreset(); // the customer's own colour theme wins over the brand accent, as in the admin

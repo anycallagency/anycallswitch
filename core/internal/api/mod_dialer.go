@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
@@ -430,5 +431,5 @@ func (a *API) dlRecent(w http.ResponseWriter, r *http.Request, s dscope) {
 	if more {
 		rows = rows[:limit]
 	}
-	ok(w, map[string]any{"rows": rows, "has_more": more, "server_today": time.Now().UTC().Format("2006-01-02")})
+	ok(w, map[string]any{"rows": rows, "has_more": more, "server_today": clock.Day(time.Now())})
 }

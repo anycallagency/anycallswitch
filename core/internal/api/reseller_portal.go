@@ -11,6 +11,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/pjsip"
 	"anycall-switch/internal/store"
@@ -190,6 +192,8 @@ func (a *API) resellerBrandPublic(w http.ResponseWriter, r *http.Request) {
 		row = map[string]any{"brand_name": set["company_name"], "page_title": "", "primary_color": "", "accent_color": "", "logo": nil,
 			"support_email": "", "support_phone": "", "default": true}
 	}
+	row["timezone"] = clock.Name()
+	row["currency"] = currency.Code()
 	ok(w, row)
 }
 
@@ -199,7 +203,7 @@ func (a *API) resellerDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := resellerID(r)
 	now := time.Now().UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	today, first := clock.DayStart(now, 0), clock.DayStart(now, -13)
 	month := now.AddDate(0, 0, -30)
 	out := map[string]any{}
 	out["wallet"], _ = cliRow(ctx, a.DB, `SELECT balance, credit_limit, currency, total_funded FROM resellers WHERE id=?`, id)
@@ -221,9 +225,9 @@ func (a *API) resellerDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out["month"] = m
-	out["series"], _ = cliRows(ctx, a.DB, `SELECT DATE(started_at) AS day, COUNT(*) AS calls, COALESCE(SUM(billsec),0) AS seconds,
+	out["series"], _ = cliRows(ctx, a.DB, `SELECT DATE(`+clock.SQLLocal("started_at", first, now)+`) AS day, COUNT(*) AS calls, COALESCE(SUM(billsec),0) AS seconds,
 		COALESCE(SUM(charge),0) AS revenue, COALESCE(SUM(cost),0) AS cost FROM reseller_charges
-		WHERE reseller_id=? AND started_at >= ? GROUP BY day ORDER BY day`, id, today.AddDate(0, 0, -13))
+		WHERE reseller_id=? AND started_at >= ? GROUP BY day ORDER BY day`, id, first)
 	out["top"], _ = cliRows(ctx, a.DB, `SELECT x.customer_id AS id, `+custNameSQL("c", "x.customer_id")+` AS name, COUNT(*) AS calls, COALESCE(SUM(x.charge),0) AS revenue, COALESCE(SUM(x.charge-x.cost),0) AS margin
 		FROM reseller_charges x LEFT JOIN customers c ON c.id=x.customer_id WHERE x.reseller_id=? AND x.started_at>=?
 		GROUP BY x.customer_id ORDER BY revenue DESC LIMIT 5`, id, month)

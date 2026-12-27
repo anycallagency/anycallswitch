@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 )
@@ -84,8 +85,8 @@ func planMoney(v any, label string) (money.Micro, error) {
 		return 0, nil
 	}
 	m, err := money.Parse(t)
-	if err != nil || m < 0 || m > 100000*money.Micro(1e6) {
-		return 0, badInput("%s must be an amount from 0 to 100000.", label)
+	if err != nil || m < 0 || m > currency.Limit(100000) {
+		return 0, badInput("%s must be an amount from 0 to %d.", label, currency.Limit(100000)/1000000)
 	}
 	return m, nil
 }

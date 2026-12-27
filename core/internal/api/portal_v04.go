@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/pjsip"
 	"anycall-switch/internal/store"
@@ -169,10 +170,9 @@ func (a *API) portalDashboard(w http.ResponseWriter, r *http.Request) {
 	var sipTotal, sipActive sql.NullInt64
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*), SUM(status='active') FROM sip_accounts WHERE customer_id=?`, id).Scan(&sipTotal, &sipActive)
 	now := time.Now().UTC()
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	day, month := clock.DayStart(now, 0), clock.MonthStart(now)
 	mw := a.callWindow(ctx, id, month)
-	mw["label"] = month.Format("January 2006")
+	mw["label"] = clock.Date(now).Format("January 2006")
 	ok(w, map[string]any{
 		"customer_name": acc.Name, "company": acc.Company, "status": acc.Status, "billing": acc.Billing,
 		"balance": acc.Balance.String(), "credit_limit": acc.Credit.String(), "available": acc.available().String(), "currency": acc.Currency,
@@ -346,7 +346,7 @@ func writeCSV(w http.ResponseWriter, name string, cols []string, rows []map[stri
 			switch v := row[c].(type) {
 			case nil:
 			case time.Time:
-				rec[i] = v.UTC().Format("2006-01-02 15:04:05")
+				rec[i] = v.In(clock.Loc()).Format("2006-01-02 15:04:05")
 			default:
 				s := fmt.Sprint(v)
 				if strings.ContainsAny(s[:min(1, len(s))], "=+-@") && c != "rate" && c != "charge" && c != "amount" {

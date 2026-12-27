@@ -111,7 +111,7 @@ Answers are JSON.
 
 - Money comes as text with decimals, for example `"25.000000"`. Send money as text too: `"25"`.
 - Yes/no fields come back as 1 or 0 for the records under [Standard addresses](#standard-addresses). Some other addresses use `true` and `false`.
-- Dates are written `YYYY-MM-DD`. Times are UTC.
+- Dates are written `YYYY-MM-DD`. Times are UTC. Days, such as "today" and `from` and `to`, are days in the switch's [time zone](settings.md#time-zone); until one is chosen, UTC days.
 - Phone numbers are digits only, with the country code: `12125550123`.
 
 ### Error codes
@@ -293,7 +293,7 @@ Filters for call records:
 
 | Filter | Meaning |
 |---|---|
-| `from`, `to` | Days in UTC, both included. Without them: the last 7 days |
+| `from`, `to` | Days in the switch's time zone, both included. Without them: the last 7 days |
 | `customer_id`, `carrier_id`, `sip_account_id` | One or more numbers |
 | `direction` | `in` or `out` |
 | `status` | `answered`, `failed` (everything not answered), `busy`, `no_answer`, `congestion`, `blocked`, `no_credit`, `no_route`, `cancel` |

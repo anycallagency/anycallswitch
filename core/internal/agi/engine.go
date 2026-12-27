@@ -17,6 +17,8 @@ import (
 	"unicode"
 
 	"anycall-switch/internal/anycall"
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/lerg"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/pjsip"
@@ -329,7 +331,7 @@ func (e *Engine) route(s *session) {
 	rec.sipID = sql.NullInt64{Int64: acc.sipID, Valid: true}
 	rec.planID = acc.planID
 
-	if acc.expires.Valid && started.After(acc.expires.Time.Add(24*time.Hour)) {
+	if acc.expires.Valid && clock.Day(started) > acc.expires.Time.Format("2006-01-02") { // the last day itself still works
 		finish("BLOCKED", causeRejected, "Account expired on "+acc.expires.Time.Format("2006-01-02")+".")
 		return
 	}
@@ -469,7 +471,7 @@ func (e *Engine) route(s *session) {
 	maxSecs := rating.MaxSeconds(sell.Rate, available, capSecs)
 	if maxSecs <= 0 {
 		e.mu.Unlock()
-		finish("NO CREDIT", causeRejected, "Not enough money for the first billed block. Available: $"+available.String()+".")
+		finish("NO CREDIT", causeRejected, "Not enough money for the first billed block. Available: "+currency.Exact(available, currency.Code())+".")
 		return
 	}
 	live = &LiveCall{Channel: s.env["agi_channel"], CustomerID: acc.custID, Customer: acc.custName,
@@ -879,7 +881,7 @@ func (e *Engine) carriersFor(ctx context.Context, group sql.NullInt64, mode, dst
 			skipped = append(skipped, skip{c.id, "No buy price for this number (cheapest-first needs one)."})
 			continue
 		case ok && blockLoss && buy.RatePerMin > sell.RatePerMin:
-			skipped = append(skipped, skip{c.id, fmt.Sprintf("Costs $%s/min, more than the selling price $%s/min.", buy.RatePerMin, sell.RatePerMin)})
+			skipped = append(skipped, skip{c.id, fmt.Sprintf("Costs %s/min, more than the selling price %s/min.", currency.Exact(buy.RatePerMin, currency.Code()), currency.Exact(sell.RatePerMin, currency.Code()))})
 			continue
 		}
 		out = append(out, c)

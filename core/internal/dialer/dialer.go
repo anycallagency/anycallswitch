@@ -25,7 +25,9 @@ import (
 	"time"
 
 	"anycall-switch/internal/anycall"
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/config"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
 )
@@ -133,7 +135,7 @@ func (r *runner) tick(ctx context.Context, now time.Time) {
 	r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM campaign_calls WHERE finished_at IS NULL AND status IN ('dialing','answered','pressed','optout')`).Scan(&globalActive)
 	for _, c := range camps {
 		if c.startAt.Valid && now.Before(c.startAt.Time) {
-			r.note(ctx, c.id, "Starts "+c.startAt.Time.Format("2006-01-02 15:04")+".")
+			r.note(ctx, c.id, "Starts "+clock.Text(c.startAt.Time)+".")
 			continue
 		}
 		if !inHours(now, c.hoursFrom, c.hoursTo) {
@@ -548,7 +550,7 @@ func ChargeTx(ctx context.Context, tx *sql.Tx, custID int64, amt money.Micro, ki
 		avail += c
 	}
 	if mustCover && amt < 0 && avail+amt < 0 {
-		return fmt.Errorf("Not enough balance (needs $%s, available $%s). Top up, then start the campaign again.", (-amt).String(), avail.String())
+		return fmt.Errorf("Not enough balance (needs %s, available %s). Top up, then start the campaign again.", currency.Exact(-amt, currency.Code()), currency.Exact(avail, currency.Code()))
 	}
 	if mustCover && amt < 0 && avail-Held(custID)+amt < 0 {
 		return ErrHeld
@@ -584,7 +586,7 @@ func inHours(now time.Time, from, to sql.NullString) bool {
 	if !from.Valid || !to.Valid || from.String == "" || to.String == "" || from.String == to.String {
 		return true
 	}
-	cur := now.Local().Format("15:04:05")
+	cur := now.In(clock.Server()).Format("15:04:05")
 	f, t := from.String, to.String
 	if f < t {
 		return cur >= f && cur < t

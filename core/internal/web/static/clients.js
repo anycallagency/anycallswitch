@@ -40,7 +40,7 @@ async function pageResellers(root) {
     strip.replaceChildren(
       cliTile("Resellers", fmtInt(t.count), { caption: `${fmtInt(t.active)} active · ${fmtInt(t.suspended)} suspended` }),
       cliTile("Clients", fmtInt(t.clients), { caption: "customers that belong to a reseller" }),
-      cliTile("Wallets", fmtMoney(t.wallets), { unit: "USD", caption: "prepaid float across all resellers" }),
+      cliTile("Wallets", fmtMoney(t.wallets), { unit: MONEY.code, caption: "prepaid float across all resellers" }),
       cliTile("Recharges waiting", fmtInt(t.pending_topups), { tone: Number(t.pending_topups) ? "warn" : "", caption: "approve once the money arrives" }));
     const FAC = [["", "All", t.count], ["active", "Active", t.active], ["suspended", "Suspended", t.suspended], ["closed", "Closed", t.closed]];
     facetBar.replaceChildren(...FAC.map(([k, l, n]) => h("button", { type: "button", "aria-pressed": String(facet === k), onclick: () => { facet = k; load(); } }, l, h("i", {}, fmtInt(n)))));
@@ -149,9 +149,9 @@ async function resellerDetail(root, id) {
       cliTile("Wallet balance", fmtMoney(r.balance), { unit: r.currency, tone: Number(r.balance) < 0 ? "bad" : "", caption: Number(r.credit_limit) ? `credit limit ${fmtMoney(r.credit_limit)}` : "prepaid float" }),
       cliTile("Clients", `${fmtInt(r.active_clients)} / ${fmtInt(r.client_count)}`, { caption: "active / total" }),
       cliTile("SIP accounts", fmtInt(r.sip_count)),
-      cliTile("Client revenue · 30d", fmtMoney(m.revenue), { unit: "USD", caption: `${fmtInt(m.calls)} calls billed to its clients` }),
-      cliTile("Wholesale · 30d", fmtMoney(m.cost), { unit: "USD", caption: "what its wallet paid at buy prices" }),
-      cliTile("Reseller margin · 30d", fmtMoney(m.margin), { unit: "USD", caption: "revenue − wholesale" }),
+      cliTile("Client revenue · 30d", fmtMoney(m.revenue), { unit: MONEY.code, caption: `${fmtInt(m.calls)} calls billed to its clients` }),
+      cliTile("Wholesale · 30d", fmtMoney(m.cost), { unit: MONEY.code, caption: "what its wallet paid at buy prices" }),
+      cliTile("Reseller margin · 30d", fmtMoney(m.margin), { unit: MONEY.code, caption: "revenue − wholesale" }),
       cliTile("Refill limit", rf.unlimited ? "Unlimited" : fmtMoney(rf.room), { caption: rf.unlimited ? "no cap" : `left of ${fmtMoney(rf.limit)} · ×${rf.factor}${rf.default ? " (default)" : ""}` }));
     const t = tabs([
       { key: "details", label: "Details", load: (p) => detailsTab(p) },

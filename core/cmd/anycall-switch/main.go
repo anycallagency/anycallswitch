@@ -27,7 +27,9 @@ import (
 	"anycall-switch/internal/ami"
 	"anycall-switch/internal/anycall"
 	"anycall-switch/internal/api"
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/config"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/messaging"
@@ -98,6 +100,16 @@ func main() {
 		log.Fatal(err)
 	} else if created {
 		log.Printf("first admin created: %s / %s (you must change it at first sign-in)", store.DefaultAdminUser, store.DefaultAdminPassword)
+	}
+
+	// the switch's own time zone and currency, before anything counts a day or shows an amount
+	if set, err := store.Settings(ctx, db); err != nil {
+		log.Fatalf("settings: %v", err)
+	} else {
+		currency.Load(set)
+		if err := clock.Set(set["timezone"]); err != nil {
+			log.Printf("settings: %v; using UTC", err)
+		}
 	}
 
 	// the Web Dialer reaches Asterisk from 127.0.0.1: no line may be matched by that address

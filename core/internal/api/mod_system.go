@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
 )
@@ -177,8 +178,8 @@ func sysCheckSetting(k, kind, v string) (string, string) {
 		}
 	case "money":
 		m, err := money.Parse(orZero(v))
-		if err != nil || m < 0 || m > 1000*1000000 {
-			return "", name + " must be an amount from 0 to 1000, like 1 or 2.50."
+		if err != nil || m < 0 || m > currency.Limit(1000) {
+			return "", fmt.Sprintf("%s must be an amount from 0 to %d, like 1 or 2.50.", name, currency.Limit(1000)/1000000)
 		}
 		v = m.String()
 	case "secret":

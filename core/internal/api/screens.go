@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
 	"anycall-switch/internal/text"
@@ -211,6 +213,7 @@ func (a *API) importRates(table, owner string, hasFee bool) http.HandlerFunc {
 var settingKeys = map[string]string{
 	"company_name":              "str",
 	"company_address":           "text",
+	"timezone":                  "timezone",
 	"failover_sip_codes":        "codes",
 	"max_call_seconds":          "int",
 	"cdr_keep_days":             "int",
@@ -250,6 +253,7 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
 			out[k] = settingDefaults[k]
 		}
 	}
+	out["currency"], out["usd_rate"] = currency.Code(), currency.Rate() // changed through settings/currency only
 	ok(w, out)
 }
 
@@ -278,7 +282,7 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		case "hour":
 			if n, err := strconv.Atoi(v); err != nil || n < 0 || n > 23 {
-				fail(w, http.StatusBadRequest, label(k)+" must be an hour from 0 to 23 (UTC).")
+				fail(w, http.StatusBadRequest, label(k)+" must be an hour from 0 to 23.")
 				return
 			}
 		case "bool":
@@ -296,6 +300,11 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		case "security":
 			if v != "none" && v != "starttls" && v != "tls" {
 				fail(w, http.StatusBadRequest, "Mail security must be none, starttls or tls.")
+				return
+			}
+		case "timezone":
+			if clock.Check(v) != nil {
+				fail(w, http.StatusBadRequest, "Choose a time zone from the list, for example Asia/Kolkata.")
 				return
 			}
 		case "money":
@@ -604,17 +613,18 @@ func (a *API) deleteAdmin(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- small helpers
 
+// dateRange reads two calendar days of the switch's time zone; without them the last 7 days.
 func dateRange(from, to string) (time.Time, time.Time) {
-	now := time.Now().UTC()
-	f, err := time.Parse("2006-01-02", from)
+	now := time.Now()
+	f, err := clock.Parse(from)
 	if err != nil {
-		f = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -6)
+		f = clock.DayStart(now, -6)
 	}
-	t, err := time.Parse("2006-01-02", to)
+	t, err := clock.Parse(to)
 	if err != nil {
-		t = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		t = now
 	}
-	return f, t.AddDate(0, 0, 1) // "to" is inclusive
+	return f, clock.DayStart(t, 1) // "to" is inclusive
 }
 
 func isDigits(s string) bool {

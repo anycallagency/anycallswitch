@@ -164,7 +164,7 @@ Two-factor sign-in for staff is not available in this version. Use long password
 
 | Screen | Shows |
 |---|---|
-| **Overview** | Today's sign-ups, sign-ins, failed sign-ins, new devices and address changes, and the active sessions. A day is a UTC day |
+| **Overview** | Today's sign-ups, sign-ins, failed sign-ins, new devices and address changes, and the active sessions. A day is a day in the switch's [time zone](settings.md#time-zone) |
 | **Activity Log** | Every sign-in, failed sign-in, sign-out, new device and new address, for staff, customers and app users |
 | **Login Devices** | All sessions, with the device and address |
 

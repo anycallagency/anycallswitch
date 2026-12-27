@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Time zone** in Settings > General: the clock the whole switch runs on. Today, this month, reports, number rent,
+  daily limits, the backup hour, calling hours and the times on every page follow it. Until you choose one, nothing
+  changes: days are UTC days and pages show times in the browser's zone.
+- **Currency** in Settings > General: the switch can bill in another currency than US dollars. Any Call's own prices
+  are in US dollars and are turned into your currency with the exchange rate you enter. Amounts that are already on
+  the switch are not converted, so choose the currency before you add customers.
+- Card payments in currencies without cents, such as JPY, are sent to Stripe and PayPal with the right amount. A
+  payment that arrives in another currency than the customer's account is not credited by itself; it is written to
+  the system events.
 - Services come back by themselves in more cases: the web server after a crash, and the switch after MariaDB was
   stopped and started, as Debian's automatic security updates do. Before, both stayed off. Updating an existing
   switch sets this up too.

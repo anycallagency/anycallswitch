@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"anycall-switch/internal/clock"
 )
 
 // ---------------------------------------------------------------- surcharge versions
@@ -129,7 +131,7 @@ func itoa(n int) string {
 
 // DatedStatus is the status a dated rate should have now: scheduled before its start, expired from its end date.
 func DatedStatus(from, to string, now time.Time) string {
-	day := now.Format("2006-01-02")
+	day := clock.Day(now)
 	switch {
 	case from != "" && from > day:
 		return "scheduled"
@@ -143,11 +145,12 @@ func DatedStatus(from, to string, now time.Time) string {
 // A disabled rate is never touched. It returns how many rows changed.
 func SweepDated(ctx context.Context, db *sql.DB) (int64, error) {
 	var n int64
+	today := clock.SQLToday()
 	for _, t := range []string{"rates", "npanxx_rates"} {
 		for _, q := range []string{
-			`UPDATE ` + t + ` SET status='active' WHERE status='scheduled' AND effective_from<=CURDATE() AND (effective_to IS NULL OR effective_to>CURDATE())`,
-			`UPDATE ` + t + ` SET status='expired' WHERE status IN ('active','scheduled') AND effective_to IS NOT NULL AND effective_to<=CURDATE()`,
-			`UPDATE ` + t + ` SET status='scheduled' WHERE status='active' AND effective_from IS NOT NULL AND effective_from>CURDATE()`,
+			`UPDATE ` + t + ` SET status='active' WHERE status='scheduled' AND effective_from<=` + today + ` AND (effective_to IS NULL OR effective_to>` + today + `)`,
+			`UPDATE ` + t + ` SET status='expired' WHERE status IN ('active','scheduled') AND effective_to IS NOT NULL AND effective_to<=` + today + ``,
+			`UPDATE ` + t + ` SET status='scheduled' WHERE status='active' AND effective_from IS NOT NULL AND effective_from>` + today + ``,
 		} {
 			res, err := db.ExecContext(ctx, q)
 			if err != nil {

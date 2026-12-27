@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/money"
 )
 
@@ -383,7 +384,7 @@ func (a *API) ticketList(w http.ResponseWriter, r *http.Request) {
 		scope, sargs = " AND customer_id IN (SELECT id FROM customers WHERE account_manager_id=?)", []any{u.ID}
 	}
 	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(status='OPEN'),0), COALESCE(SUM(status='IN_PROGRESS'),0), COALESCE(SUM(status='WAITING_CUSTOMER'),0),
-		COALESCE(SUM(status IN ('RESOLVED','CLOSED') AND resolved_at >= UTC_DATE()),0) FROM tickets WHERE 1=1`+scope, sargs...).Scan(&k.open, &k.prog, &k.wait, &k.today)
+		COALESCE(SUM(status IN ('RESOLVED','CLOSED') AND resolved_at >= `+clock.SQLDayStart(0)+`),0) FROM tickets WHERE 1=1`+scope, sargs...).Scan(&k.open, &k.prog, &k.wait, &k.today)
 	ok(w, map[string]any{"tickets": list, "kpis": map[string]int64{"open": k.open, "in_progress": k.prog, "waiting": k.wait, "resolved_today": k.today},
 		"faults": ticketFaults, "scopes": ticketScopes})
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"anycall-switch/internal/anycall"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/pjsip"
 )
@@ -110,6 +111,9 @@ func deleteCustomer(ctx context.Context, tx *sql.Tx, id int64, by string, erase 
 		return err
 	}
 	if err := voicemailNotices(ctx, tx, id); err != nil {
+		return err
+	}
+	if err := anycall.Restock(ctx, tx, "customer_id", id); err != nil {
 		return err
 	}
 	steps := []step{

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/rating"
@@ -253,13 +255,19 @@ func (a *API) rpTransactions(w http.ResponseWriter, r *http.Request) {
 		add(list)
 	}
 	if tab == "usage" || rpTab(tab) == "all" {
-		list, err := cliRows(ctx, a.DB, `SELECT CONCAT('U', DATE_FORMAT(DATE(started_at),'%Y%m%d')) AS ref, CAST(DATE(started_at) AS DATETIME) AS at,
+		day := "DATE(" + clock.SQLLocal("started_at", from, to) + ")"
+		list, err := cliRows(ctx, a.DB, `SELECT CONCAT('U', DATE_FORMAT(`+day+`,'%Y%m%d')) AS ref, CAST(`+day+` AS DATETIME) AS at,
 			'USAGE' AS type, 'wallet' AS side, CONCAT(COUNT(*), ' calls') AS customer, -SUM(cost) AS amount, NULL AS before_balance, NULL AS after_balance,
 			CONCAT('Calls by your customers: sold ', SUM(charge), ', cost ', SUM(cost)) AS note, 'system' AS by_whom
-			FROM reseller_charges WHERE reseller_id=? AND started_at>=? AND started_at<? GROUP BY DATE(started_at) ORDER BY DATE(started_at) DESC`, id, from, to)
+			FROM reseller_charges WHERE reseller_id=? AND started_at>=? AND started_at<? GROUP BY `+day+` ORDER BY `+day+` DESC`, id, from, to)
 		if err != nil {
 			serverError(w, err)
 			return
+		}
+		for _, x := range list { // a day's usage carries the first moment of that day
+			if t, isTime := x["at"].(time.Time); isTime {
+				x["at"], _ = clock.Parse(t.Format("2006-01-02"))
+			}
 		}
 		add(list)
 	}
@@ -269,10 +277,10 @@ func (a *API) rpTransactions(w http.ResponseWriter, r *http.Request) {
 		return ti.After(tj)
 	})
 	tiles, _ := cliRow(ctx, a.DB, `SELECT r.balance,
-		(SELECT COALESCE(SUM(amount),0) FROM reseller_ledger WHERE reseller_id=r.id AND kind IN ('topup','adjust','refund') AND amount>0 AND created_at>=UTC_DATE()) AS wallet_in_today,
-		(SELECT COALESCE(SUM(-amount),0) FROM reseller_ledger WHERE reseller_id=r.id AND kind IN ('topup','adjust','refund') AND amount<0 AND created_at>=UTC_DATE())
-		 + (SELECT COALESCE(SUM(cost),0) FROM reseller_charges WHERE reseller_id=r.id AND started_at>=UTC_DATE()) AS wallet_out_today,
-		(SELECT COUNT(*) FROM reseller_ledger WHERE reseller_id=r.id AND created_at>=UTC_DATE()) AS rows_today
+		(SELECT COALESCE(SUM(amount),0) FROM reseller_ledger WHERE reseller_id=r.id AND kind IN ('topup','adjust','refund') AND amount>0 AND created_at>=`+clock.SQLDayStart(0)+`) AS wallet_in_today,
+		(SELECT COALESCE(SUM(-amount),0) FROM reseller_ledger WHERE reseller_id=r.id AND kind IN ('topup','adjust','refund') AND amount<0 AND created_at>=`+clock.SQLDayStart(0)+`)
+		 + (SELECT COALESCE(SUM(cost),0) FROM reseller_charges WHERE reseller_id=r.id AND started_at>=`+clock.SQLDayStart(0)+`) AS wallet_out_today,
+		(SELECT COUNT(*) FROM reseller_ledger WHERE reseller_id=r.id AND created_at>=`+clock.SQLDayStart(0)+`) AS rows_today
 		FROM resellers r WHERE r.id=?`, id)
 	ok(w, map[string]any{"rows": rows, "tiles": tiles})
 }
@@ -747,7 +755,7 @@ func cliOr(s, def string) string {
 
 // cliAmount shows money in messages the way the portal shows it: two decimals and the currency code after it ("190.00 USD").
 func cliAmount(m money.Micro) string {
-	return fmt.Sprintf("%.2f USD", float64(m)/1e6)
+	return fmt.Sprintf("%.2f %s", float64(m)/1e6, currency.Code())
 }
 
 // cliCount writes "1 customer" / "3 customers".

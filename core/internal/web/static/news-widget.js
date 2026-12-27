@@ -17,7 +17,7 @@
     if (!t) return "";
     const s = Math.max(0, (Date.now() - t) / 1000);
     return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : s < 7 * 86400 ? `${Math.floor(s / 86400)}d ago`
-      : new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+      : new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: ZONE || undefined });
   };
   const safeLink = (u) => /^https:\/\/[^\s<>"]+$/i.test(u || "");
   const unread = () => items.filter((n) => !n.read).length;

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/messaging"
 	"anycall-switch/internal/money"
 )
@@ -373,7 +374,7 @@ func (a *API) portalSMSBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Name == "" {
-		in.Name = "Bulk send " + time.Now().UTC().Format("2006-01-02 15:04")
+		in.Name = "Bulk send " + time.Now().In(clock.Loc()).Format("2006-01-02 15:04")
 	}
 	ctx := r.Context()
 	res, err := a.DB.ExecContext(ctx, `INSERT INTO sms_jobs (customer_id, name, sender, body, total) VALUES (?, ?, ?, ?, ?)`, cid, in.Name, in.From, in.Text, len(nums))
@@ -508,16 +509,17 @@ func (a *API) smsProviderStats(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	days := clampInt(r.URL.Query().Get("days"), 14, 1, 90)
-	since := time.Now().UTC().AddDate(0, 0, -days+1).Format("2006-01-02")
+	since := clock.DayStart(time.Now(), -days+1)
+	local := "DATE(" + clock.SQLLocal("created_at", since, time.Now()) + ")"
 	var name, status string
 	if a.DB.QueryRowContext(ctx, `SELECT name, status FROM sms_providers WHERE id=?`, id).Scan(&name, &status) != nil {
 		fail(w, http.StatusNotFound, "Provider not found.")
 		return
 	}
-	byDay, err := queryRows(ctx, a.DB, `SELECT DATE(created_at) AS day, COUNT(*) AS texts, COALESCE(SUM(parts),0) AS parts,
+	byDay, err := queryRows(ctx, a.DB, `SELECT `+local+` AS day, COUNT(*) AS texts, COALESCE(SUM(parts),0) AS parts,
 		COALESCE(SUM(status='delivered'),0) AS delivered, COALESCE(SUM(status='failed'),0) AS failed,
 		COALESCE(SUM(IF(refunded=0, price, 0)),0) AS revenue, COALESCE(SUM(cost),0) AS cost
-		FROM sms_messages WHERE provider_id=? AND direction='out' AND created_at >= ? GROUP BY DATE(created_at) ORDER BY day`, id, since)
+		FROM sms_messages WHERE provider_id=? AND direction='out' AND created_at >= ? GROUP BY `+local+` ORDER BY day`, id, since)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -618,23 +620,24 @@ func (a *API) esimOverview(w http.ResponseWriter, r *http.Request) {
 		c1, _ := money.Parse(ct)
 		return n, r1, c1
 	}
-	today, revToday, costToday := q("o.created_at >= UTC_DATE()")
-	n30, rev30, cost30 := q("o.created_at >= UTC_DATE() - INTERVAL 29 DAY")
+	today, revToday, costToday := q("o.created_at >= " + clock.SQLDayStart(0))
+	n30, rev30, cost30 := q("o.created_at >= " + clock.SQLDayStart(29))
 	ready, _, _ := q("o.status='ready'")
 	pending, _, _ := q("o.status='pending'")
-	failed30, _, _ := q("o.status IN ('failed','refunded') AND o.created_at >= UTC_DATE() - INTERVAL 29 DAY")
+	failed30, _, _ := q("o.status IN ('failed','refunded') AND o.created_at >= " + clock.SQLDayStart(29))
 	stock := countRows(ctx, a.DB, `SELECT COUNT(*) FROM esim_stock WHERE status='available'`)
 	packages := countRows(ctx, a.DB, `SELECT COUNT(*) FROM esim_packages WHERE status='active'`)
-	byDay, err := queryRows(ctx, a.DB, `SELECT DATE(o.created_at) AS day, COUNT(*) AS orders,
+	local := "DATE(" + clock.SQLLocal("o.created_at", clock.DayStart(time.Now(), -13), time.Now()) + ")"
+	byDay, err := queryRows(ctx, a.DB, `SELECT `+local+` AS day, COUNT(*) AS orders,
 		COALESCE(SUM(IF(o.status IN ('ready','pending'), o.price, 0)),0) AS revenue,
 		COALESCE(SUM(IF(o.status IN ('ready','pending'), o.price - o.cost, 0)),0) AS profit
-		FROM esim_orders o WHERE o.created_at >= UTC_DATE() - INTERVAL 13 DAY`+sw+` GROUP BY DATE(o.created_at) ORDER BY day`, sa...)
+		FROM esim_orders o WHERE o.created_at >= `+clock.SQLDayStart(13)+sw+` GROUP BY `+local+` ORDER BY day`, sa...)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	top, _ := queryRows(ctx, a.DB, `SELECT p.id, p.name AS package, p.region, COUNT(*) AS orders, COALESCE(SUM(o.price),0) AS revenue
-		FROM esim_orders o JOIN esim_packages p ON p.id=o.package_id WHERE o.status IN ('ready','pending') AND o.created_at >= UTC_DATE() - INTERVAL 29 DAY`+sw+`
+		FROM esim_orders o JOIN esim_packages p ON p.id=o.package_id WHERE o.status IN ('ready','pending') AND o.created_at >= `+clock.SQLDayStart(29)+sw+`
 		GROUP BY p.id, p.name, p.region ORDER BY orders DESC LIMIT 5`, sa...)
 	ok(w, map[string]any{
 		"orders_today": today, "revenue_today": revToday.String(), "profit_today": (revToday - costToday).String(),
@@ -648,7 +651,7 @@ func (a *API) esimOverview(w http.ResponseWriter, r *http.Request) {
 func (a *API) portalSMSSummary(w http.ResponseWriter, r *http.Request) {
 	ctx, cid := r.Context(), portalCustomer(r)
 	var spent string
-	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(IF(refunded=0, price, 0)),0) FROM sms_messages WHERE customer_id=? AND direction='out' AND created_at >= UTC_DATE() - INTERVAL 29 DAY`, cid).Scan(&spent)
+	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(IF(refunded=0, price, 0)),0) FROM sms_messages WHERE customer_id=? AND direction='out' AND created_at >= `+clock.SQLDayStart(29), cid).Scan(&spent)
 	sp, _ := money.Parse(spent)
 	lim := messaging.LoadLimits(ctx, a.DB)
 	senders, _ := queryRows(ctx, a.DB, `SELECT sender FROM sms_senders WHERE customer_id=? AND status='approved' ORDER BY sender`, cid)
@@ -660,8 +663,8 @@ func (a *API) portalSMSSummary(w http.ResponseWriter, r *http.Request) {
 		"unread":        countRows(ctx, a.DB, `SELECT COUNT(*) FROM sms_messages WHERE customer_id=? AND direction='in' AND read_at IS NULL`, cid),
 		"sent_today":    messaging.SentToday(ctx, a.DB, cid),
 		"spent_30d":     sp.String(),
-		"delivered_30d": countRows(ctx, a.DB, `SELECT COUNT(*) FROM sms_messages WHERE customer_id=? AND direction='out' AND status='delivered' AND created_at >= UTC_DATE() - INTERVAL 29 DAY`, cid),
-		"sent_30d":      countRows(ctx, a.DB, `SELECT COUNT(*) FROM sms_messages WHERE customer_id=? AND direction='out' AND created_at >= UTC_DATE() - INTERVAL 29 DAY`, cid),
+		"delivered_30d": countRows(ctx, a.DB, `SELECT COUNT(*) FROM sms_messages WHERE customer_id=? AND direction='out' AND status='delivered' AND created_at >= `+clock.SQLDayStart(29), cid),
+		"sent_30d":      countRows(ctx, a.DB, `SELECT COUNT(*) FROM sms_messages WHERE customer_id=? AND direction='out' AND created_at >= `+clock.SQLDayStart(29), cid),
 		"daily_limit":   lim.DailyLimit, "max_parts": lim.MaxParts, "sender_names": names,
 	})
 }

@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"anycall-switch/internal/money"
 )
 
 // Numbers through the linked Any Call key. Any Call's numbers on sale are copied into the switch's own
@@ -188,9 +186,9 @@ func SyncNumbers(ctx context.Context, db *sql.DB, c *Client, markup float64) (Pa
 		if digits == "" || strings.Trim(digits, "0123456789") != "" || len(digits) > 20 {
 			continue
 		}
-		setup, _ := money.Parse(string(n.Setup))
-		monthly, _ := money.Parse(string(n.Monthly))
-		minute, _ := money.Parse(string(n.PerMinute))
+		setup, _ := n.Setup.micro()
+		monthly, _ := n.Monthly.micro()
+		minute, _ := n.PerMinute.micro()
 		kyc := 0
 		if n.NeedsCheck {
 			kyc = 1

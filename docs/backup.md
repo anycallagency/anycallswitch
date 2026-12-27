@@ -18,7 +18,7 @@ Under **Schedule** you set:
 
 | Field | Meaning | Default |
 |---|---|---|
-| **Daily backup at (UTC hour)** | The hour of the day, 0 to 23, in UTC | 3 |
+| **Daily backup at (hour)** | The hour of the day, 0 to 23, in the switch's [time zone](settings.md#time-zone) (UTC until you choose one) | 3 |
 | **Keep this many** | How many files stay on the server | 7 |
 
 Click **Save schedule**.
@@ -62,7 +62,7 @@ If you need these too, copy the folders with your own backup tool or take a snap
 | `/var/lib/anycall-switch/backups` | The daily backup and **Back up now** |
 | `/var/backups/anycall-switch` | The updater, before each update. See [Update](update.md) |
 
-The name holds the date and time, for example `anycall-20270115-030000.sql.gz`. Daily backups use UTC.
+The name holds the date and time, for example `anycall-20270115-030000.sql.gz`. The daily backup and **Back up now** use UTC in the name; the updater uses the server's own clock.
 
 Backups on the same server do not help when the server is lost. Download a copy regularly.
 

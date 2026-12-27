@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/lerg"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/rating"
@@ -271,7 +272,7 @@ func (a *API) rtVersionProblems(ctx context.Context, id int64) ([]string, []stri
 	}
 	defer rows.Close()
 	var problems, warnings []string
-	today := time.Now().Format("2006-01-02")
+	today := clock.Day(time.Now())
 	seen := map[string]string{}
 	active := 0
 	for rows.Next() {

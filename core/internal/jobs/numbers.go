@@ -7,6 +7,8 @@ import (
 	"log"
 	"time"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 )
@@ -137,7 +139,7 @@ func PriceOf(ctx context.Context, q Querier, custID, didID int64) (NumberPrice, 
 // charged once: did_orders holds one "renew" row per number and billing date.
 func (r *Runner) Numbers(ctx context.Context, now time.Time, set map[string]string) error {
 	rows, err := r.DB.QueryContext(ctx, `SELECT id FROM dids WHERE customer_id IS NOT NULL AND status IN ('active','suspended')
-		AND next_bill_on IS NOT NULL AND next_bill_on <= ? ORDER BY next_bill_on LIMIT 500`, now.Format("2006-01-02"))
+		AND next_bill_on IS NOT NULL AND next_bill_on <= ? ORDER BY next_bill_on LIMIT 500`, clock.Day(now))
 	if err != nil {
 		return err
 	}
@@ -170,7 +172,7 @@ func (r *Runner) billNumber(ctx context.Context, id int64, now time.Time) error 
 		Scan(&number, &custID, &status, &costRaw, &provID, &due, &day); err != nil {
 		return err
 	}
-	if !custID.Valid || !due.Valid || due.Time.After(now) || (status != "active" && status != "suspended") {
+	if !custID.Valid || !due.Valid || due.Time.After(clock.Date(now)) || (status != "active" && status != "suspended") {
 		return nil
 	}
 	period := due.Time.Format("2006-01-02")
@@ -187,9 +189,9 @@ func (r *Runner) billNumber(ctx context.Context, id int64, now time.Time) error 
 		return err
 	}
 	price := pr.Monthly
-	var name, email, billing, balRaw, creditRaw string
-	if err := tx.QueryRowContext(ctx, `SELECT name, email, billing, balance, credit_limit FROM customers WHERE id=? FOR UPDATE`, custID.Int64).
-		Scan(&name, &email, &billing, &balRaw, &creditRaw); err != nil {
+	var name, email, billing, balRaw, creditRaw, cur string
+	if err := tx.QueryRowContext(ctx, `SELECT name, email, billing, balance, credit_limit, currency FROM customers WHERE id=? FOR UPDATE`, custID.Int64).
+		Scan(&name, &email, &billing, &balRaw, &creditRaw, &cur); err != nil {
 		return err
 	}
 	bal, _ := money.Parse(balRaw)
@@ -219,7 +221,7 @@ func (r *Runner) billNumber(ctx context.Context, id int64, now time.Time) error 
 		log.Printf("jobs: number %s suspended: customer %d cannot pay $%s", number, custID.Int64, price)
 		if email != "" && r.Notify != nil {
 			r.Notify.Email(ctx, email, "Your number "+number+" is paused",
-				fmt.Sprintf("Hello %s,\n\nYour number %s is paused because the balance does not cover its monthly fee of $%s.\nTop up and it starts working again within a minute.\n", name, number, money2(price)))
+				fmt.Sprintf("Hello %s,\n\nYour number %s is paused because the balance does not cover its monthly fee of %s.\nTop up and it starts working again within a minute.\n", name, number, currency.Text(price, cur)))
 		}
 		return nil
 	}

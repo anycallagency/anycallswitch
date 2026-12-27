@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/messaging"
 	"anycall-switch/internal/store"
 )
@@ -110,7 +111,7 @@ func (a *API) mbEsim(w http.ResponseWriter, r *http.Request, au mbAuth) {
 	acc, _ := a.portalAccount(ctx, au.Cust)
 	cur := acc.Currency
 	if cur == "" {
-		cur = "USD"
+		cur = currency.Code()
 	}
 	if r.Method == "POST" {
 		d := mbBody(r)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"anycall-switch/internal/anycall"
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
@@ -418,7 +419,7 @@ func (a *API) aiInfo(w http.ResponseWriter, r *http.Request, s dscope) {
 func (a *API) aiOverview(w http.ResponseWriter, r *http.Request, s dscope) {
 	ctx := r.Context()
 	where, args := s.filter("c.customer_id")
-	day := time.Now().UTC().Truncate(24 * time.Hour)
+	day := clock.DayStart(time.Now(), 0)
 	kpi := func(extra string, xargs ...any) map[string]any {
 		var calls, secs int64
 		var rev, cost string
@@ -886,15 +887,15 @@ func (a *API) aiCallList(w http.ResponseWriter, r *http.Request, s dscope) {
 	}
 	where, args = where+mf.sql, append(args, mf.args...)
 	if v := q.Get("from"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil {
+		if t, err := clock.Parse(v); err == nil {
 			where += " AND c.started_at>=?"
 			args = append(args, t)
 		}
 	}
 	if v := q.Get("to"); v != "" {
-		if t, err := time.Parse("2006-01-02", v); err == nil {
+		if t, err := clock.Parse(v); err == nil {
 			where += " AND c.started_at<?"
-			args = append(args, t.Add(24*time.Hour))
+			args = append(args, clock.DayStart(t, 1))
 		}
 	}
 	if v := strings.TrimSpace(q.Get("q")); v != "" {

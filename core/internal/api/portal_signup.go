@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/store"
 )
 
@@ -283,8 +284,8 @@ func (a *API) signupInsert(ctx context.Context, in signupRow) (int64, string, er
 		use = fmt.Sprintf("%s %d", name, i)
 	}
 	res, err := conn.ExecContext(ctx, `INSERT INTO customers (name, username, email, company, phone, country, telegram, whatsapp,
-			billing, rate_plan_id, status, portal_enabled, portal_password_hash)
-		VALUES (?,?,?,?,?,?,?,?,'prepaid',?,'active',1,?)`, use, in.username, in.email, in.company, in.phone, in.country, in.telegram, in.whatsapp, in.plan, in.hash)
+			billing, currency, rate_plan_id, status, portal_enabled, portal_password_hash)
+		VALUES (?,?,?,?,?,?,?,?,'prepaid',?,?,'active',1,?)`, use, in.username, in.email, in.company, in.phone, in.country, in.telegram, in.whatsapp, currency.Code(), in.plan, in.hash)
 	if err != nil {
 		return 0, "", err
 	}

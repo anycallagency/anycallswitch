@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 )
 
@@ -28,9 +29,10 @@ func (a *Amount) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// micro is a price of Any Call, which are all in US dollars, in the switch's own currency.
 func (a Amount) micro() (money.Micro, bool) {
 	m, err := money.Parse(string(a))
-	return m, err == nil && m > 0
+	return currency.FromUSD(m), err == nil && m > 0
 }
 
 // withMarkup adds pct per cent and rounds UP to the given step (in micro units), so a sell price never ends

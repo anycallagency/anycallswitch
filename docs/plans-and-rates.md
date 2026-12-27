@@ -260,9 +260,9 @@ AI plans are separate from rate plans. They sell AI calling for a monthly fee. Y
 
 | Field | Meaning |
 |---|---|
-| **Monthly fee ($)** | Charged when the plan is given to a customer, then every month |
+| **Monthly fee** | Charged when the plan is given to a customer, then every month |
 | **Included minutes / month** | Minutes covered by the fee |
-| **Per-minute rate ($)** | After the included minutes, for each started minute |
+| **Per-minute rate** | After the included minutes, for each started minute |
 | **Concurrent AI calls** | 0 means no limit |
 | **Customers may subscribe themselves** | Shows the plan in the portal |
 | **Enabled** | A disabled plan keeps its customers but takes no new ones |

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
 )
@@ -113,8 +115,8 @@ func (a *API) contentResources() []*resource {
 					}
 				}
 				if s, has := v["bonus_credit"].(string); has {
-					if m, _ := money.Parse(s); m > 1000*1000000 {
-						return badInput("The bonus credit can be at most 1000.")
+					if m, _ := money.Parse(s); m > currency.Limit(1000) {
+						return badInput("The bonus credit can be at most %d.", currency.Limit(1000)/1000000)
 					}
 				}
 				return nil
@@ -224,11 +226,11 @@ func sysAnnounceTime(v string, end bool) (string, string) {
 			return t.UTC().Format("2006-01-02 15:04:05"), ""
 		}
 	}
-	if t, err := time.Parse("2006-01-02", v); err == nil {
+	if t, err := clock.Parse(v); err == nil {
 		if end {
-			t = t.Add(24*time.Hour - time.Second)
+			t = clock.DayStart(t, 1).Add(-time.Second)
 		}
-		return t.Format("2006-01-02 15:04:05"), ""
+		return t.UTC().Format("2006-01-02 15:04:05"), ""
 	}
 	return "", "Show from and Hide after must be a date and time, like 2027-01-31 14:05."
 }
@@ -458,7 +460,7 @@ func (a *API) portalPromo(w http.ResponseWriter, r *http.Request) {
 	var active bool
 	var expires sql.NullTime
 	err = tx.QueryRowContext(ctx, `SELECT id, bonus_credit, max_uses, active, expires_on FROM promo_codes WHERE code=? FOR UPDATE`, code).Scan(&id, &bonusRaw, &maxUses, &active, &expires)
-	if err == sql.ErrNoRows || (err == nil && (!active || (expires.Valid && expires.Time.Before(time.Now().UTC().Truncate(24*time.Hour))))) {
+	if err == sql.ErrNoRows || (err == nil && (!active || (expires.Valid && expires.Time.Before(clock.Date(time.Now()))))) {
 		// The portal's one code box tries a promo code first and then a voucher, so an unused voucher code
 		// lands here on every voucher redemption: it is not a wrong guess and must not count toward the
 		// shared code/login lockout.
@@ -657,7 +659,8 @@ func (a *API) brandFile(w http.ResponseWriter, r *http.Request) {
 // brandView is what /api/brand and the Branding page show.
 func (a *API) brandView(set map[string]string) map[string]any {
 	out := map[string]any{"name": set["company_name"], "version": a.Version, "title": set["brand_title"], "accent": set["brand_accent"],
-		"support_email": set["support_email"], "logo_url": "", "favicon_url": "", "translate": translateOn(set), "signup": signupOn(set)}
+		"support_email": set["support_email"], "logo_url": "", "favicon_url": "", "translate": translateOn(set), "signup": signupOn(set),
+		"timezone": clock.Name(), "currency": currency.Code()}
 	if v := set["brand_logo"]; v != "" {
 		out["logo_url"] = "/api/brand/logo?v=" + strings.TrimSuffix(v, filepath.Ext(v))
 	}

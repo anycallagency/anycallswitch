@@ -29,6 +29,58 @@ func Start(db *sql.DB, set map[string]string) bool {
 	return true
 }
 
+// Reprice turns every price loaded from Any Call into another currency at once: ratio is the new exchange rate
+// divided by the old one. Prices the admin typed, and what customers already pay for their numbers, stay.
+func Reprice(ctx context.Context, tx *sql.Tx, ratio float64) error {
+	for _, q := range []string{
+		`UPDATE sms_prices SET price=CEIL(price*?*10000)/10000, cost=cost*? WHERE source=?`,
+		`UPDATE esim_packages SET price=CEIL(price*?*100)/100, cost=cost*? WHERE source=?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, ratio, ratio, Source); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE dids SET setup_price=CEIL(setup_price*?*100)/100, monthly_price=CEIL(monthly_price*?*100)/100,
+		minute_price=CEIL(minute_price*?*10000)/10000 WHERE anycall_id IS NOT NULL AND customer_id IS NULL`, ratio, ratio, ratio); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE dids SET setup_cost=setup_cost*?, monthly_cost=monthly_cost*?, minute_cost=minute_cost*? WHERE anycall_id IS NOT NULL`,
+		ratio, ratio, ratio)
+	return err
+}
+
+// Restock runs before Any Call numbers go back to stock (where names them, id is its value). A customer keeps the
+// price of the day they bought; after a change of the currency that figure can be far below what the number costs,
+// so it is raised to cost plus the markup before anyone else can buy it. On a switch whose currency was never
+// changed, nothing changes.
+func Restock(ctx context.Context, tx *sql.Tx, where string, id int64) error {
+	var changed int // only a change of the currency writes this row
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings WHERE k='usd_rate'`).Scan(&changed); err != nil || changed == 0 {
+		return err
+	}
+	set := map[string]string{}
+	var pct string
+	if err := tx.QueryRowContext(ctx, `SELECT v FROM settings WHERE k='anycall_numbers_markup'`).Scan(&pct); err == nil {
+		set["anycall_numbers_markup"] = pct
+	} else if err != sql.ErrNoRows {
+		return err
+	}
+	f := 1 + max(Markup(set, "anycall_numbers_markup"), 0)/100
+	_, err := tx.ExecContext(ctx, `UPDATE dids SET setup_price=GREATEST(setup_price, CEIL(setup_cost*?*100)/100),
+		monthly_price=GREATEST(monthly_price, CEIL(monthly_cost*?*100)/100),
+		minute_price=GREATEST(minute_price, CEIL(minute_cost*?*10000)/10000) WHERE `+where+`=? AND anycall_id IS NOT NULL`, f, f, f, id)
+	return err
+}
+
+// Hold runs fn while no sync can start. It returns false when one is already running.
+func Hold(fn func() error) (bool, error) {
+	if !running.CompareAndSwap(false, true) {
+		return false, nil
+	}
+	defer running.Store(false)
+	return true, fn()
+}
+
 // SyncAll does the whole link: account check, SMS, numbers, eSIM. It is what Start runs. A service is switched on
 // for customers when it becomes ready for the first time (connecting, or Any Call opening it later);
 // after that the switch stays as the admin leaves it.

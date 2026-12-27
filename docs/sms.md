@@ -227,7 +227,7 @@ Stop words can only be seen if the received-text webhook works. Test it by reply
 |---|---|---|
 | **SMS for customers** | Shows and allows SMS in the portal | Off |
 | **Default sender** | Used when the customer chooses no sender. A number, or a name of up to 11 letters | Empty |
-| **Texts per customer per day** | 0 means no limit. The day begins at midnight UTC | No limit |
+| **Texts per customer per day** | 0 means no limit. The day begins at midnight in the switch's [time zone](settings.md#time-zone) | No limit |
 | **Parts per text** | Longest text allowed, 1 to 10 | 10 |
 | **Stop words** | Separated by commas, up to 200 characters in all | `STOP,UNSUBSCRIBE,STOPALL,CANCEL,END,QUIT` |
 

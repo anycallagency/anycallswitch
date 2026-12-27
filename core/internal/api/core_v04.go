@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/money"
 )
 
@@ -17,8 +18,7 @@ import (
 func (a *API) dashMore(ctx context.Context, r *http.Request, out map[string]any, sw string, sa []any, only int64) {
 	hidden := currentUser(r).HidePrices
 	now := time.Now().UTC()
-	mStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	dStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	mStart, dStart := clock.MonthStart(now), clock.DayStart(now, 0)
 
 	period := func(from time.Time) map[string]any {
 		var calls, ans, bill, blocked, inCalls sql.NullInt64
@@ -56,7 +56,7 @@ func (a *API) dashMore(ctx context.Context, r *http.Request, out map[string]any,
 		return p
 	}
 	month := period(mStart)
-	month["label"] = now.Format("January 2006")
+	month["label"] = clock.Date(now).Format("January 2006")
 	out["month"] = month
 	out["day"] = period(dStart)
 
@@ -98,7 +98,7 @@ func (a *API) dashMore(ctx context.Context, r *http.Request, out map[string]any,
 	dests := []map[string]any{}
 	if rows, err := a.DB.QueryContext(ctx, `SELECT destination, COUNT(*), COALESCE(SUM(disposition='ANSWERED'),0),
 			COALESCE(SUM(billsec),0), COALESCE(SUM(charge),0)
-		FROM cdrs WHERE started_at >= UTC_DATE() AND direction='out'`+sw+`
+		FROM cdrs WHERE started_at >= `+clock.SQLDayStart(0)+` AND direction='out'`+sw+`
 		GROUP BY destination ORDER BY COUNT(*) DESC LIMIT 8`, sa...); err == nil {
 		for rows.Next() {
 			var name, chg string

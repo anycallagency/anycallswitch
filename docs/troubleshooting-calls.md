@@ -5,7 +5,7 @@ This page helps you go from "the call does not work" to the cause. It lists the 
 ## Start here
 
 1. Look at the top of the panel. A red bar with **Calls are stopped.** means that no call can work. Go to [All calls are refused](#all-calls-are-refused).
-2. Open **Reports > CDR** and find the call. The page starts with today, in UTC time.
+2. Open **Reports > CDR** and find the call. The page starts with today, in the switch's [time zone](settings.md#time-zone).
 3. Click the call. Read the **Result** and the text next to it, then **Carriers tried**.
 4. Find the text on this page.
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/store"
 )
@@ -46,15 +47,15 @@ func (a *API) recList(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "%"+q+"%", "%"+q+"%", q, "%"+q+"%")
 	}
 	if d := qv.Get("from"); d != "" {
-		if t, err := time.Parse("2006-01-02", d); err == nil {
+		if t, err := clock.Parse(d); err == nil {
 			where = append(where, "rc.created_at >= ?")
 			args = append(args, t)
 		}
 	}
 	if d := qv.Get("to"); d != "" {
-		if t, err := time.Parse("2006-01-02", d); err == nil {
+		if t, err := clock.Parse(d); err == nil {
 			where = append(where, "rc.created_at < ?")
-			args = append(args, t.Add(24*time.Hour))
+			args = append(args, clock.DayStart(t, 1))
 		}
 	}
 	sw, sa := custScope(r, "rc.customer_id")
@@ -260,7 +261,7 @@ func (a *API) recPurge(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		to = t
-		what = "made before " + to.Format("2006-01-02 15:04")
+		what = "made before " + clock.Text(to)
 		if in.From != "" {
 			f, okf := parse(in.From)
 			if !okf {
@@ -272,16 +273,16 @@ func (a *API) recPurge(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			from = f
-			what = "made from " + from.Format("2006-01-02 15:04") + " to " + to.Format("2006-01-02 15:04")
+			what = "made from " + clock.Text(from) + " to " + clock.Text(to)
 		}
 	default:
-		t, err := time.Parse("2006-01-02", in.Before)
+		t, err := clock.Parse(in.Before)
 		if err != nil {
 			fail(w, http.StatusBadRequest, "Pick the date: recordings made before it are deleted.")
 			return
 		}
 		to = t
-		what = "made before " + to.Format("2006-01-02")
+		what = "made before " + clock.Day(to)
 	}
 	ctx := r.Context()
 	var scanned int64

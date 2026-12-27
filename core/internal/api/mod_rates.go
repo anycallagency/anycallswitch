@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/lerg"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/rating"
@@ -143,14 +144,17 @@ func (a *API) rtResources() []*resource {
 				{Name: "notes", Kind: kStr, Max: 500},
 				{Name: "status", Kind: kEnum, Enum: []string{"active", "disabled"}, Filter: true},
 			},
-			Check: func(_ context.Context, r *http.Request, _ int64, v map[string]any) error {
+			Check: func(_ context.Context, r *http.Request, id int64, v map[string]any) error {
 				if currentUser(r).HidePrices {
 					return badInput("%s", "Your role does not show carrier prices")
+				}
+				if _, has := v["currency"]; !has && id == 0 {
+					v["currency"] = currency.Code()
 				}
 				if c, ok := v["currency"].(string); ok {
 					c = strings.ToUpper(strings.TrimSpace(c))
 					if c == "" {
-						c = "USD"
+						c = currency.Code()
 					}
 					if len(c) != 3 {
 						return badInput("%s", "Currency must be a 3-letter code like USD")

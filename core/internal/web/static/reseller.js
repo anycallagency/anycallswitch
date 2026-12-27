@@ -17,6 +17,7 @@ const rAgo = (t) => (t ? fmtAgo((Date.now() - new Date(t).getTime()) / 1000) + "
 const rSigned = (v, d = 2) => h("span", { class: "num " + (Number(v) < 0 ? "bad" : Number(v) > 0 ? "good" : "") }, fmtMoney(v, d));
 function rTile(label, value, o = {}) {
   const missing = value === null || value === undefined || value === "";
+  if (o.unit && typeof value === "string" && value.endsWith(" " + o.unit)) value = value.slice(0, -o.unit.length - 1); // the unit stands beside it
   return h(o.href ? "a" : "div", { class: "ktile", href: o.href || null },
     h("div", { class: "k-top" }, h("span", { class: "k-label" }, label)),
     h("div", { class: "k-val" }, missing ? h("span", { class: "k-na" }, "Not available") : [h("b", { class: o.tone || "" }, value), o.unit ? h("small", {}, o.unit) : null]),
@@ -68,13 +69,15 @@ document.addEventListener("DOMContentLoaded", rBoot);
 
 async function rBoot() {
   try { R.brand = await (await fetch("/api/reseller/brand")).json(); } catch { R.brand = {}; }
+  setZone(R.brand.timezone);
   rApplyBrand(R.brand);
   try { R.me = await RGET("me"); rApplyBrand(R.me); rShell(); } catch { if (!R.me) resellerSignIn(); }
 }
 
-// rApplyBrand sets the page title and the reseller's own colours through the CSSOM.
+// rApplyBrand sets the page title and the reseller's own colours through the CSSOM, and the currency of the amounts.
 function rApplyBrand(b) {
   if (!b) return;
+  if (b.currency) setMoneyStyle(b.currency === "USD" ? "symbol" : "code", b.currency);
   if (b.page_title || b.brand_name) document.title = b.page_title || `${b.brand_name} · Reseller portal`;
   const st = document.documentElement.style;
   if (b.primary_color) st.setProperty("--accent", b.primary_color); else st.removeProperty("--accent");
@@ -178,9 +181,9 @@ async function rDashboard(root) {
       rTile("Live calls", fmtInt(d.live), { caption: "in progress now", href: "#/live" }),
       rTile("Calls today", fmtInt(t.answered), { caption: `${fmtInt(t.failed)} failed · ${fmtInt(t.blocked)} blocked` })),
     rGrid(
-      rTile("Revenue · 30 days", fmtMoney(m.revenue), { unit: "USD", caption: "billed to your customers", spark: series.map((x) => Number(x.revenue)) }),
-      rTile("Wholesale · 30 days", fmtMoney(m.cost), { unit: "USD", caption: "paid from your wallet" }),
-      rTile("Margin · 30 days", fmtMoney(m.margin), { unit: "USD", tone: Number(m.margin) < 0 ? "bad" : "good", caption: "revenue − wholesale", spark: series.map((x) => Number(x.revenue) - Number(x.cost)) }),
+      rTile("Revenue · 30 days", fmtMoney(m.revenue), { unit: MONEY.code, caption: "billed to your customers", spark: series.map((x) => Number(x.revenue)) }),
+      rTile("Wholesale · 30 days", fmtMoney(m.cost), { unit: MONEY.code, caption: "paid from your wallet" }),
+      rTile("Margin · 30 days", fmtMoney(m.margin), { unit: MONEY.code, tone: Number(m.margin) < 0 ? "bad" : "good", caption: "revenue − wholesale", spark: series.map((x) => Number(x.revenue) - Number(x.cost)) }),
       rTile("Minutes · 30 days", fmtInt(Math.round(Number(m.seconds || 0) / 60)), { caption: `${fmtInt(m.answered)} answered calls` })),
     h("div", { class: "cols-2" },
       h("div", { class: "card" }, rHead("Calls"), table([
@@ -226,8 +229,8 @@ async function rCustomers(root) {
     const t = res.tiles || {};
     strip.replaceChildren(rGrid(
       rTile("Active accounts", fmtInt(t.active)),
-      rTile("Prepaid balance", fmtMoney(t.prepaid_balance), { unit: "USD", caption: "the sum across your prepaid customers" }),
-      rTile("Postpaid exposure", fmtMoney(t.postpaid_exposure), { unit: "USD", caption: "credit limits you gave" }),
+      rTile("Prepaid balance", fmtMoney(t.prepaid_balance), { unit: MONEY.code, caption: "the sum across your prepaid customers" }),
+      rTile("Postpaid exposure", fmtMoney(t.postpaid_exposure), { unit: MONEY.code, caption: "credit limits you gave" }),
       rTile("Disabled", fmtInt(t.disabled))));
     facetBox.replaceChildren(rFacets([["", "All"], ["active", "Active"], ["disabled", "Disabled"], ["no_portal", "No portal login"]], filter, (k) => { filter = k; load(); }));
     body.replaceChildren(table([
@@ -377,7 +380,7 @@ async function rRecharge(root) {
   const add = h("button", { class: "btn primary", onclick: () => {
     const f = form([
       { name: "payment_method_id", label: "Method", type: "select", int: true, options: [["", "Other / bank transfer"], ...res.methods.map((m) => [m.id, m.name])] },
-      { name: "amount", label: "Amount (USD)", type: "money", required: true, placeholder: "100" },
+      { name: "amount", label: `Amount (${MONEY.code})`, type: "money", required: true, placeholder: "100" },
       { name: "reference", label: "Payment reference", help: "The transfer or transaction id, so your provider can match the payment." },
       { name: "note", label: "Note", wide: true },
     ], {});
@@ -389,9 +392,9 @@ async function rRecharge(root) {
   } }, icon("plus"), "Add balance");
   root.replaceChildren(
     rGrid(rTile("Current balance", fmtMoney(w.balance), { unit: w.currency, tone: Number(w.balance) < 0 ? "bad" : "", caption: "confirmed payments only" }),
-      rTile("Topped up · 30 days", fmtMoney(t.topped_up_30d), { unit: "USD" }),
-      rTile("Confirming", fmtMoney(t.pending_amount), { unit: "USD", tone: Number(t.pending_count) ? "warn" : "", caption: `${fmtInt(t.pending_count)} waiting for your provider` }),
-      rTile("Total funded", fmtMoney(w.total_funded), { unit: "USD", caption: "sets how much credit you can give" })),
+      rTile("Topped up · 30 days", fmtMoney(t.topped_up_30d), { unit: MONEY.code }),
+      rTile("Confirming", fmtMoney(t.pending_amount), { unit: MONEY.code, tone: Number(t.pending_count) ? "warn" : "", caption: `${fmtInt(t.pending_count)} waiting for your provider` }),
+      rTile("Total funded", fmtMoney(w.total_funded), { unit: MONEY.code, caption: "sets how much credit you can give" })),
     h("div", { class: "toolbar" }, h("div", { class: "spacer" }), add),
     h("div", { class: "card" }, rHead("Your recharges"), table([
       { label: "Requested", render: (r) => rMono(fmtTime(r.created_at)) },
@@ -409,7 +412,7 @@ async function rRefill(root) {
   const open = (action, custID) => {
     const f = form([
       { name: "customer_id", label: "Customer", type: "select", int: true, options: res.customers.map((c) => [c.id, `${c.name} (${fmtMoney(c.balance)})`]) },
-      { name: "amount", label: "Amount (USD)", type: "money", required: true, placeholder: "10" },
+      { name: "amount", label: `Amount (${MONEY.code})`, type: "money", required: true, placeholder: "10" },
       { name: "note", label: "Note", wide: true, placeholder: action === "refill" ? "Paid in cash" : "Unused credit returned" },
     ], { customer_id: custID || (res.customers[0] || {}).id });
     const close = drawer(action === "refill" ? "Refill customer" : "Take back credit", h("div", {},
@@ -421,9 +424,9 @@ async function rRefill(root) {
       }) }, action === "refill" ? "Refill" : "Take back")]);
   };
   root.replaceChildren(
-    rGrid(rTile("Refill limit left", t.unlimited ? "Unlimited" : fmtMoney(t.room), { unit: t.unlimited ? "" : "USD", caption: t.unlimited ? "no cap" : `${fmtMoney(t.limit)} = ${fmtMoney(t.total_funded)} funded × ${t.factor}` }),
-      rTile("Refilled", fmtMoney(t.refilled), { unit: "USD" }),
-      rTile("Taken back", fmtMoney(t.taken_back), { unit: "USD" }),
+    rGrid(rTile("Refill limit left", t.unlimited ? "Unlimited" : fmtMoney(t.room), { unit: t.unlimited ? "" : MONEY.code, caption: t.unlimited ? "no cap" : `${fmtMoney(t.limit)} = ${fmtMoney(t.total_funded)} funded × ${t.factor}` }),
+      rTile("Refilled", fmtMoney(t.refilled), { unit: MONEY.code }),
+      rTile("Taken back", fmtMoney(t.taken_back), { unit: MONEY.code }),
       rTile("Customers funded", fmtInt(t.customers_funded))),
     h("div", { class: "toolbar" }, h("div", { class: "spacer" }),
       h("button", { class: "btn", disabled: !res.customers.length, onclick: () => open("takeback") }, "Take back"),
@@ -452,8 +455,8 @@ async function rTransactions(root) {
     const res = await RGET(`transactions?tab=${tab}&${dr.q()}`);
     last = res.rows;
     const t = res.tiles || {};
-    strip.replaceChildren(rGrid(rTile("Wallet balance", fmtMoney(t.balance), { unit: "USD" }), rTile("Wallet in · today", fmtMoney(t.wallet_in_today), { unit: "USD", tone: "good" }),
-      rTile("Wallet out · today", fmtMoney(t.wallet_out_today), { unit: "USD", caption: "calls and corrections" }), rTile("Rows today", fmtInt(t.rows_today))));
+    strip.replaceChildren(rGrid(rTile("Wallet balance", fmtMoney(t.balance), { unit: MONEY.code }), rTile("Wallet in · today", fmtMoney(t.wallet_in_today), { unit: MONEY.code, tone: "good" }),
+      rTile("Wallet out · today", fmtMoney(t.wallet_out_today), { unit: MONEY.code, caption: "calls and corrections" }), rTile("Rows today", fmtInt(t.rows_today))));
     bar.replaceChildren(rTabs([["all", "All"], ["wallet", "Your wallet"], ["customers", "Customers"], ["refills", "Refills"], ["usage", "Usage"], ["adjust", "Adjustments"]], tab, (k) => { tab = k; load(); }));
     body.replaceChildren(table([
       { label: "When", render: (r) => rMono(tab === "usage" || r.type === "USAGE" ? fmtDate(r.at) : fmtTime(r.at)) },
@@ -587,7 +590,7 @@ async function rSummary(root) {
     const t = res.totals || {};
     bar.replaceChildren(rTabs([["day", "Summary per Day"], ["day_customer", "Day · Customer"], ["month", "Summary per Month"], ["month_customer", "Month · Customer"], ["customer", "Per Customer"]], group, (k) => { group = k; load(); }));
     strip.replaceChildren(rGrid(rTile("Attempts", fmtInt(t.attempts)), rTile("Answered", fmtInt(t.answered), { caption: `ASR ${t.asr ?? "—"}%` }), rTile("Minutes", fmtInt(t.minutes), { caption: `ACD ${t.acd ?? "—"} min` }),
-      rTile("Sell", fmtMoney(t.sell), { unit: "USD", caption: "revenue" }), rTile("Buy", fmtMoney(t.buy), { unit: "USD", caption: "your wholesale" }), rTile("Profit", fmtMoney(t.profit), { unit: "USD", tone: Number(t.profit) < 0 ? "bad" : "good" })));
+      rTile("Sell", fmtMoney(t.sell), { unit: MONEY.code, caption: "revenue" }), rTile("Buy", fmtMoney(t.buy), { unit: MONEY.code, caption: "your wholesale" }), rTile("Profit", fmtMoney(t.profit), { unit: MONEY.code, tone: Number(t.profit) < 0 ? "bad" : "good" })));
     body.replaceChildren(table([
       group.startsWith("day") ? { label: "Day", render: (r) => rMono(String(r.day).slice(0, 10)) } : null,
       group.startsWith("month") ? { label: "Month", render: (r) => rMono(r.month) } : null,
@@ -627,7 +630,7 @@ async function rCalls(root, kind) {
       strip.replaceChildren(rGrid(rTile("Failed calls", fmtInt(t.total), { caption: "routed, never connected, not billed" })));
     } else {
       strip.replaceChildren(rGrid(rTile("Calls", fmtInt(t.total)), rTile("Minutes", fmtInt(Math.round(Number(t.seconds || 0) / 60))),
-        rTile("Sell", fmtMoney(t.sell), { unit: "USD" }), rTile("Buy", fmtMoney(t.buy), { unit: "USD" }), rTile("Profit", fmtMoney(Number(t.sell) - Number(t.buy)), { unit: "USD", tone: "good" })));
+        rTile("Sell", fmtMoney(t.sell), { unit: MONEY.code }), rTile("Buy", fmtMoney(t.buy), { unit: MONEY.code }), rTile("Profit", fmtMoney(Number(t.sell) - Number(t.buy)), { unit: MONEY.code, tone: "good" })));
     }
     const cols = {
       all: [

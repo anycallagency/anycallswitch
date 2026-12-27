@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"anycall-switch/internal/clock"
 	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 )
@@ -83,7 +84,7 @@ func Queue(ctx context.Context, db *sql.DB, m Outgoing) (Queued, error) {
 		return Queued{}, UserError(fmt.Sprintf("The message is too long: %d parts at most.", lim.MaxParts))
 	}
 	if m.CustomerID > 0 && lim.DailyLimit > 0 && SentToday(ctx, db, m.CustomerID) >= lim.DailyLimit {
-		return Queued{}, UserError(fmt.Sprintf("You reached today's limit of %d texts. It resets at midnight UTC.", lim.DailyLimit))
+		return Queued{}, UserError(fmt.Sprintf("You reached today's limit of %d texts. It resets at midnight (%s).", lim.DailyLimit, clock.Label()))
 	}
 	if OptedOut(ctx, db, num) {
 		return Queued{}, UserError(fmt.Sprintf("%s asked not to get messages (replied STOP).", num))

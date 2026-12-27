@@ -585,7 +585,7 @@ async function pageSmsSettings(root) {
   const fields = [
     { name: "sms_enabled", label: "SMS for customers", type: "bool", help: "When on, customers can send texts from the portal and read texts sent to their numbers." },
     { name: "sms_default_sender", label: "Default sender", help: "Used when a customer sends without choosing a sender. A number or a name of up to 11 letters.", placeholder: "AnyCall" },
-    { name: "sms_daily_limit", label: "Texts per customer per day", type: "number", help: "0 means no limit. Counted from midnight UTC." },
+    { name: "sms_daily_limit", label: "Texts per customer per day", type: "number", help: `0 means no limit. Counted from midnight (${ZONE || "UTC"}).` },
     { name: "sms_max_parts", label: "Parts per text", type: "number", help: "Longest text a customer may send, 1 to 10 parts." },
     { name: "sms_stop_words", label: "Stop words", help: "A reply with one of these words opts the sender out. Comma separated.", placeholder: "STOP,UNSUBSCRIBE" },
   ];
@@ -602,7 +602,7 @@ async function pageEsimOverview(root) {
     h("a", { class: "btn", href: "#/esim-orders" }, "Orders"), h("a", { class: "btn primary", href: "#/esim-packages" }, "Packages"));
   const max = Math.max(1, ...d.by_day.map((x) => Number(x.revenue)));
   const days = [];
-  for (let i = 13; i >= 0; i--) { const t = new Date(Date.now() - i * 864e5); days.push(t.toISOString().slice(0, 10)); }
+  for (let i = 13; i >= 0; i--) { days.push(daysAgo(i)); }
   const by = Object.fromEntries(d.by_day.map((x) => [String(x.day).slice(0, 10), x]));
   const bars = h("div", { class: "sms-strip", role: "img", "aria-label": "eSIM revenue per day over 14 days" }, days.map((day) => {
     const x = by[day] || { orders: 0, revenue: 0, profit: 0 };

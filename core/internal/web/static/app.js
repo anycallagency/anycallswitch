@@ -9,6 +9,8 @@ const api = makeApi("/api/", {
   passwordChange: () => renderChangePassword(true),
 });
 const GET = (p) => api("GET", p);
+// the switch's currency and time zone (Settings → General)
+function useBrandUnits(b) { setMoneyStyle("code", b.currency || "USD"); setZone(b.timezone); }
 function clearTimers() { state.timers.forEach(clearInterval); state.timers = []; }
 function every(ms, fn) { state.timers.push(setInterval(fn, ms)); }
 const can = (screen, level = "view") => {
@@ -157,7 +159,7 @@ function hashParam(k) { return new URLSearchParams(location.hash.split("?")[1] |
 window.addEventListener("hashchange", () => state.me && !state.me.must_change_password && renderShell());
 
 async function boot() {
-  try { state.brand = await (await fetch("/api/brand")).json(); applyBrand(state.brand); } catch { /* defaults */ }
+  try { state.brand = await (await fetch("/api/brand")).json(); applyBrand(state.brand); useBrandUnits(state.brand); } catch { /* defaults */ }
   acsTranslate.setEnabled(state.brand?.translate);
   if (themePreset().id !== "amber") applyThemePreset();
   try {
@@ -844,25 +846,25 @@ async function pageDashboard(root) {
       ktile("Customers", fmtInt(d.counts.customers), { href: "#/customers", caption: d.counts.low_balance ? `${fmtInt(d.counts.low_balance)} below their alert` : "active accounts" }),
       ktile("SIP accounts", fmtInt(d.counts.sip_accounts), { href: "#/sip", caption: "active lines" }),
       liveB,
-      ktile("Calls today", fmtInt(t.calls), { spark: att, sparkCls: "amber", caption: peakHour.attempts ? `peak ${fmtInt(peakHour.attempts)} at ${new Date(peakHour.t).toTimeString().slice(0, 5)}` : "no calls in 24 hours" }),
+      ktile("Calls today", fmtInt(t.calls), { spark: att, sparkCls: "amber", caption: peakHour.attempts ? `peak ${fmtInt(peakHour.attempts)} at ${hhmm(peakHour.t)}` : "no calls in 24 hours" }),
       ktile("ASR today", t.calls ? `${t.asr}%` : null, { caption: t.calls ? `ACD ${fmtDur(t.acd)} · ${fmtInt(t.answered)} answered` : null, hint: "Answered calls out of all calls today." })),
     kgrid(
       ktile(`Calls · ${mLabel}`, fmtInt(m.billed_calls), { caption: "Resets on the 1st. Earlier months stay on the CDR and reports." }),
       ktile("Minutes this month", m.minutes, { caption: "billed minutes" }),
-      ktile("Revenue this month", fmtMoney(m.revenue), { unit: "USD", caption: "outbound calls" }),
-      money ? ktile("Margin this month", fmtMoney(m.margin), { unit: "USD", tone: marginTone(m.margin), caption: "revenue minus carrier cost" }) : null),
+      ktile("Revenue this month", fmtMoney(m.revenue), { unit: MONEY.code, caption: "outbound calls" }),
+      money ? ktile("Margin this month", fmtMoney(m.margin), { unit: MONEY.code, tone: marginTone(m.margin), caption: "revenue minus carrier cost" }) : null),
     kgrid(
-      ktile(`Inbound revenue · ${mLabel}`, fmtMoney(m.inbound_revenue), { unit: "USD", caption: `${fmtInt(m.inbound_calls)} calls ${fmtMoney(m.inbound_charges)} + rentals ${fmtMoney(m.rentals)}` }),
-      money ? ktile("Inbound margin this month", fmtMoney(m.inbound_margin), { unit: "USD", tone: marginTone(m.inbound_margin), caption: "inbound revenue minus provider cost" }) : null,
-      ktile("Inbound revenue today", fmtMoney(dy.inbound_revenue), { unit: "USD", caption: "incoming-call charges + rentals today" }),
-      money ? ktile("Inbound margin today", fmtMoney(dy.inbound_margin), { unit: "USD", tone: marginTone(dy.inbound_margin) }) : null),
+      ktile(`Inbound revenue · ${mLabel}`, fmtMoney(m.inbound_revenue), { unit: MONEY.code, caption: `${fmtInt(m.inbound_calls)} calls ${fmtMoney(m.inbound_charges)} + rentals ${fmtMoney(m.rentals)}` }),
+      money ? ktile("Inbound margin this month", fmtMoney(m.inbound_margin), { unit: MONEY.code, tone: marginTone(m.inbound_margin), caption: "inbound revenue minus provider cost" }) : null,
+      ktile("Inbound revenue today", fmtMoney(dy.inbound_revenue), { unit: MONEY.code, caption: "incoming-call charges + rentals today" }),
+      money ? ktile("Inbound margin today", fmtMoney(dy.inbound_margin), { unit: MONEY.code, tone: marginTone(dy.inbound_margin) }) : null),
     kgrid(
-      ktile("Revenue today", fmtMoney(dy.revenue), { unit: "USD" }),
-      money ? ktile("Carrier cost", fmtMoney(dy.carrier_cost), { unit: "USD" }) : null,
-      money ? ktile("Margin today", fmtMoney(dy.margin), { unit: "USD", tone: marginTone(dy.margin) }) : null,
+      ktile("Revenue today", fmtMoney(dy.revenue), { unit: MONEY.code }),
+      money ? ktile("Carrier cost", fmtMoney(dy.carrier_cost), { unit: MONEY.code }) : null,
+      money ? ktile("Margin today", fmtMoney(dy.margin), { unit: MONEY.code, tone: marginTone(dy.margin) }) : null,
       ktile("Answered", fmtInt(t.answered), { spark: ans, caption: "connected today" }),
       ktile("Failed / blocked", fmtInt(Number(t.failed) + Number(dy.blocked || 0)), { spark: fl, sparkCls: "red", tone: t.failed ? "" : "", caption: `${fmtInt(dy.blocked || 0)} blocked by a rule` }),
-      ktile("Wallet balance", d.wallet != null ? fmtMoney(d.wallet) : null, { unit: "USD", caption: "active customers' balances" })),
+      ktile("Wallet balance", d.wallet != null ? fmtMoney(d.wallet) : null, { unit: MONEY.code, caption: "active customers' balances" })),
     volumeCard(hourly),
     h("div", { class: "cols-3" },
       h("div", { class: "card" }, cardHead("Top destinations", h("span", { class: "sub" }, "today")),
@@ -880,7 +882,7 @@ async function pageDashboard(root) {
       h("div", { class: "card" }, cardHead("Live call stats", h("a", { class: "more", href: "#/live" }, "Live calls")),
         h("div", { class: "kv" },
           h("div", {}, h("span", {}, "In progress now"), mono(fmtInt(d.live))),
-          h("div", {}, h("span", {}, "Peak, last 24 hours"), mono(peakLive.live ? `${fmtInt(peakLive.live)} at ${new Date(peakLive.t).toTimeString().slice(0, 5)}` : "—")),
+          h("div", {}, h("span", {}, "Peak, last 24 hours"), mono(peakLive.live ? `${fmtInt(peakLive.live)} at ${hhmm(peakLive.t)}` : "—")),
           h("div", {}, h("span", {}, "Peak calls per second"), mono(peakCps ? String(peakCps) : "—")),
           h("div", {}, h("span", {}, "Answered today"), mono(fmtInt(t.answered))),
           h("div", {}, h("span", {}, "Billed minutes today"), mono(t.minutes)),
@@ -911,7 +913,7 @@ async function pageDashboard(root) {
         ], d.customers || [], { emptyTitle: "No customers yet." })),
       h("div", { class: "card" }, cardHead("Recent calls", can("cdrs") ? h("a", { class: "more", href: "#/cdrs" }, "CDR") : null),
         table([
-          { label: "Time", render: (r) => mono(new Date(r.started_at).toTimeString().slice(0, 8)) },
+          { label: "Time", render: (r) => mono(hms(r.started_at)) },
           { label: "To", render: (r) => mono(r.dst) },
           { label: "Result", render: (r) => statusBadge(r.disposition) },
           { label: "Sec", num: true, render: (r) => fmtInt(r.billsec) },
@@ -982,7 +984,7 @@ function volumeChart(points, range, W) {
   svg.append(s("path", { class: "v-att", d: path("attempts") }));
   svg.append(s("path", { class: "v-ans", d: path("answered") }));
   svg.append(s("path", { class: "v-fail", d: path("failed") }));
-  const label = (t) => { const d = new Date(t); return range === "7d" ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " + d.toTimeString().slice(0, 5) : d.toTimeString().slice(0, 5); };
+  const label = (t) => { const d = new Date(t); return range === "7d" ? d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: ZONE || undefined }) + " " + hhmm(d) : hhmm(d); };
   const step = Math.max(1, Math.ceil(n / Math.max(2, Math.min(7, Math.floor(W / 110)))));
   points.forEach((p, i) => {
     if (i % step === 0) svg.append(s("text", { class: "axis", x: x(i), y: H - 8, "text-anchor": i === 0 ? "start" : "middle" }, label(p.t)));
@@ -1012,7 +1014,7 @@ function chart24(b) {
   }
   for (let hr = 0; hr <= 24; hr += 4) {
     const tt = new Date(t0 + hr * 36e5);
-    svg.append(s("text", { class: "axis", x: x(tt), y: H - 6, "text-anchor": hr === 0 ? "start" : hr === 24 ? "end" : "middle" }, tt.toTimeString().slice(0, 5)));
+    svg.append(s("text", { class: "axis", x: x(tt), y: H - 6, "text-anchor": hr === 0 ? "start" : hr === 24 ? "end" : "middle" }, hhmm(tt)));
   }
   const path = (key) => b.map((p, i) => (i ? "L" : "M") + x(p.t).toFixed(1) + " " + y(p[key]).toFixed(1)).join(" ");
   svg.append(s("path", { class: "area", d: path("live") + ` L${x(b[b.length - 1].t).toFixed(1)} ${y(0)} L${x(b[0].t).toFixed(1)} ${y(0)} Z` }));
@@ -1078,7 +1080,7 @@ async function pageLive(root) {
     const custs = new Set(rows.map((r) => r.customer_id)).size;
     const longest = rows.reduce((a, r) => Math.max(a, r.seconds), 0);
     kpis.replaceChildren(
-      ktile("Active calls", fmtInt(rows.length), { sub: `as of ${fmtTime(new Date()).slice(11)}` }),
+      ktile("Active calls", fmtInt(rows.length), { sub: `as of ${hms(new Date())}` }),
       ktile("Customers on a call", fmtInt(custs)),
       ktile("On a trunk", fmtInt(connected), { sub: "connected" }),
       ktile("Choosing a route", fmtInt(rows.length - connected)),
@@ -1104,7 +1106,7 @@ async function pageLive(root) {
       { label: "Rate /min", num: true, render: (r) => fmtRate(r.sell_rate) },
       { label: "Duration", num: true, render: (r) => fmtDur(r.seconds) },
       { label: "Limit", num: true, render: (r) => (r.max_seconds ? fmtDur(r.max_seconds) : "∞") },
-      { label: "Started", render: (r) => mono(new Date(r.started_at).toTimeString().slice(0, 8)) },
+      { label: "Started", render: (r) => mono(hms(r.started_at)) },
       control && res.can_control ? { label: "Action", render: (r) => h("span", { class: "row-actions" },
         h("button", { class: "btn small", onclick: () => listen(r) }, "Listen"),
         h("button", { class: "btn small danger", onclick: busy(async () => {
@@ -1138,7 +1140,7 @@ async function pageHealth(root) {
     const [checks, st, d] = await Promise.all([GET("checks"), GET("stats?hours=24"), GET("dashboard")]);
     const sv = d.server || {};
     const samples = st.samples || [];
-    const labels = samples.map((x) => new Date(x.t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
+    const labels = samples.map((x) => new Date(x.t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: ZONE || undefined }));
     const cpu = Math.min(100, Math.round(((sv.load1 || 0) / Math.max(1, sv.cpus)) * 100));
     const mem = sv.mem_total_mb ? Math.round((sv.mem_used_mb / sv.mem_total_mb) * 100) : null;
     const tone = (v) => (v >= 90 ? "crit" : v >= 75 ? "warn" : "");
@@ -1187,7 +1189,7 @@ const customerFields = (lk, isNew) => [
   { name: "rate_plan_id", label: "Rate plan", type: "select", int: true, options: opts(lk.rate_plans, "No plan (cannot call)"), help: isNew ? "A plan with starting credit adds it now." : null },
   { name: "credit_limit", label: "Credit limit", type: "money", default: "0", help: "Postpaid only: how far below zero the balance may go." },
   { name: "low_balance_alert", label: "Low-balance alert at", type: "money", placeholder: "Default from Settings" },
-  { name: "currency", label: "Currency", default: "USD" },
+  { name: "currency", label: "Currency", default: MONEY.code },
   { type: "heading", label: "Limits" },
   { name: "max_channels", label: "Calls at once", type: "number", default: 0, help: "0 means no limit." },
   { name: "cps_limit", label: "New calls per second", type: "number", default: 0, help: "0 means no limit." },
@@ -1233,7 +1235,7 @@ async function pageCustomers(root) {
       { label: "Credit", key: "credit_limit", num: true, render: (r) => fmtMoney(r.credit_limit) },
       { label: "Concurrent", key: "max_channels", num: true, hideBelow: "xxl", render: (r) => (r.max_channels || "∞") },
       { label: "Account type", key: "billing", hideBelow: "xxl", render: (r) => h("span", { class: "badge nodot" }, r.billing === "postpaid" ? "Postpaid" : "Prepaid") },
-      { label: "Created", key: "created_at", render: (r) => fmtDate(String(r.created_at || "").slice(0, 10)) },
+      { label: "Created", key: "created_at", render: (r) => fmtDate(dayKey(r.created_at)) },
       { label: "Status", render: (r) => statusBadge(r.status, r.status === "active" ? "Active" : "Suspended") },
     ],
     batch: {
@@ -1336,7 +1338,7 @@ async function editCustomer(row, reload) {
   // the portal password, like a SIP account's: type one or press New; the stored one is a hash and is never shown
   const pwFields = row ? [{ type: "heading", label: "Portal sign-in" },
     { name: "portal_password", label: "Portal password", type: "password", placeholder: "Unchanged", help: "The current password can't be shown. Type or generate a new one to change it." }] : [];
-  const f = form([...customerFields(lk, !row).filter(Boolean), ...pwFields], row || { restriction: "off", status: "active", billing: "prepaid", currency: "USD" });
+  const f = form([...customerFields(lk, !row).filter(Boolean), ...pwFields], row || { restriction: "off", status: "active", billing: "prepaid", currency: MONEY.code });
   const close = drawer(row ? `Edit ${row.name}` : "New customer", f.el, [
     h("button", { class: "btn primary", onclick: busy(async () => {
       const v = f.read();
@@ -1410,7 +1412,7 @@ async function customerDetail(root, id, startTab) {
     back: { href: "#/customers", label: "Back to customers" },
     title: c.name, status: statusBadge(c.status, active ? "Active" : "Suspended"),
     sub: "The plan chosen here is authoritative: the switch bills from it, and every SIP account this customer owns inherits it.",
-    metas: [{ label: "ID", value: c.id }, { label: "Plan", value: plan, tone: c.rate_plan_id ? "" : "warn" }, { label: "Currency", value: c.currency || "USD" },
+    metas: [{ label: "ID", value: c.id }, { label: "Plan", value: plan, tone: c.rate_plan_id ? "" : "warn" }, { label: "Currency", value: c.currency || MONEY.code },
       { label: "Billing", value: c.billing === "postpaid" ? "postpaid" : "prepaid" },
       c.portal_enabled && c.email ? { label: "Login", value: c.email } : { label: "Portal", value: "none", tone: "warn" }],
     actions: [
@@ -1449,7 +1451,7 @@ async function custOverview(el, c, sipRes) {
       ktile("Max concurrent", capacity(c.max_channels), { caption: "0 = unlimited" }),
       ktile("Max CPS", capacity(c.cps_limit), { caption: "0 = unlimited" }),
       ktile("Plan", c.rate_plan_id ? nameIn(lk.rate_plans, c.rate_plan_id) : "No plan", { tone: c.rate_plan_id ? "" : "warn", caption: c.rate_plan_id ? "SIP accounts inherit it" : "calls are refused until one is set" }),
-      ktile("Created", String(c.created_at || "").slice(0, 10) || null)),
+      ktile("Created", dayKey(c.created_at) || null)),
     h("div", { class: "cols-2" },
       h("div", { class: "card" }, cardHead("Contact & signup", c.email ? h("span", { class: "badge " + (c.portal_enabled ? "ok" : "") }, c.portal_enabled ? "Portal on" : "Portal off") : null),
         h("div", { class: "kv" },
@@ -2267,7 +2269,7 @@ async function pagePlans(root) {
       { label: "Customers", key: "customers", num: true, render: (r) => (custCount[r.id] != null ? fmtInt(custCount[r.id]) : "—") },
       { label: "Billing", key: "prices", render: (r) => (rateCount[r.id] ? h("span", { class: "badge ok" }, `${fmtInt(rateCount[r.id])} ${rateCount[r.id] === 1 ? "price" : "prices"}`) : h("span", { class: "badge warn" }, "no prices")) },
       { label: "Starting credit", key: "starting_credit", num: true, render: (r) => fmtMoney(r.starting_credit) },
-      { label: "Created", key: "created_at", render: (r) => fmtDate(String(r.created_at || "").slice(0, 10)) },
+      { label: "Created", key: "created_at", render: (r) => fmtDate(dayKey(r.created_at)) },
       { label: "Status", key: "status", render: (r) => (r.route_group_id ? statusBadge("active", "Active") : statusBadge("warn", "Not routable")) },
     ],
     footNote: "A plan is shared: editing it changes every customer on it.",
@@ -2374,12 +2376,12 @@ async function pagePayments(root) {
     const [rows, all] = await Promise.all([GET(`payments?status=${[...picked].join(",")}`), GET("payments?status=")]);
     const by = (st) => all.filter((r) => r.status === st);
     const sum = (list) => list.reduce((a, r) => a + Number(r.amount || 0), 0);
-    const monthStr = new Date().toISOString().slice(0, 7);
-    const paidMonth = by("paid").filter((r) => String(r.created_at).slice(0, 7) === monthStr);
+    const monthStr = today().slice(0, 7);
+    const paidMonth = by("paid").filter((r) => dayKey(r.created_at).slice(0, 7) === monthStr);
     strip.replaceChildren(
       ktile("Awaiting decision", fmtInt(by("pending").length), { caption: `${fmtMoney(sum(by("pending")))} reported, not credited`, tone: by("pending").length ? "warn" : "" }),
-      ktile("Credited this month", fmtMoney(sum(paidMonth)), { unit: "USD", tone: "ok", caption: `${fmtInt(paidMonth.length)} payments` }),
-      ktile("Fees this month", fmtMoney(paidMonth.reduce((a, r) => a + Number(r.fee || 0), 0)), { unit: "USD" }),
+      ktile("Credited this month", fmtMoney(sum(paidMonth)), { unit: MONEY.code, tone: "ok", caption: `${fmtInt(paidMonth.length)} payments` }),
+      ktile("Fees this month", fmtMoney(paidMonth.reduce((a, r) => a + Number(r.fee || 0), 0)), { unit: MONEY.code }),
       ktile("Rejected / cancelled", fmtInt(by("cancelled").length)));
     const chips = STS.map(([k, l]) => ({ label: l, count: by(k).length, on: picked.has(k), onClick: () => { picked.has(k) ? picked.delete(k) : picked.add(k); load(); } }));
     const onChips = (idx) => { picked = new Set(idx.map((i) => STS[i][0])); load(); };
@@ -2462,8 +2464,8 @@ async function pageInvoices(root) {
       ktile("Movements", fmtInt(res.total), { sub: "in this window" }),
       ktile("Credits", fmtInt(credits.length), { sub: `${fmtMoney(sum(credits))} in`, tone: "ok" }),
       ktile("Debits", fmtInt(debits.length), { sub: `${fmtMoney(-sum(debits))} out`, tone: debits.length ? "crit" : "" }),
-      ktile("Net", fmtMoney(res.totals.amount), { unit: "USD", tone: Number(res.totals.amount) < 0 ? "crit" : "" }),
-      ktile("Not paid yet", fmtMoney(res.totals.unpaid), { unit: "USD", tone: Number(res.totals.unpaid) ? "warn" : "", caption: "credited, money not received" }));
+      ktile("Net", fmtMoney(res.totals.amount), { unit: MONEY.code, tone: Number(res.totals.amount) < 0 ? "crit" : "" }),
+      ktile("Not paid yet", fmtMoney(res.totals.unpaid), { unit: MONEY.code, tone: Number(res.totals.unpaid) ? "warn" : "", caption: "credited, money not received" }));
     const chips = FACETS.map(([, l], i) => ({ label: l, on: facet.has(i), onClick: () => { facet.has(i) ? facet.delete(i) : facet.add(i); load(); } }));
     const onChips = (idx) => { facet = new Set(idx); load(); };
     const hadFocus = document.activeElement === q;
@@ -2507,7 +2509,6 @@ async function pageRefill(root) {
     h("button", { role: "tab", type: "button", "aria-selected": String(tab === k), onclick: () => { tab = k; facet = new Set(); paintTabs(); load(); } }, l)));
   paintTabs();
   const load = async () => {
-    const month = new Date(); month.setUTCDate(1);
     const kinds = tab === "refills" ? ["topup", "adjust", "refund", "voucher", "payment", "starting"] : ["number", "subscription", "kyc"];
     const res = await GET(`ledger?from=${daysAgo(90)}&to=${today()}&limit=1000`);
     const all = res.rows.filter((r) => kinds.includes(r.kind));
@@ -2516,19 +2517,19 @@ async function pageRefill(root) {
       : [["number", "Number rentals", (r) => r.kind === "number"], ["other", "Other", (r) => r.kind !== "number"]];
     // a row shows when it passes ANY ticked facet; none ticked = all
     const rows = facet.size ? all.filter((r) => FAC.some((f) => facet.has(f[0]) && f[2](r))) : all;
-    const monthStr = month.toISOString().slice(0, 7);
-    const thisMonth = all.filter((r) => String(r.created_at).slice(0, 7) === monthStr);
+    const monthStr = today().slice(0, 7);
+    const thisMonth = all.filter((r) => dayKey(r.created_at).slice(0, 7) === monthStr);
     const sum = (list) => list.reduce((a, r) => a + Number(r.amount), 0);
-    const todayRows = all.filter((r) => String(r.created_at).slice(0, 10) === today());
+    const todayRows = all.filter((r) => dayKey(r.created_at) === today());
     strip.replaceChildren(...(tab === "refills" ? [
       ktile("Refills today", fmtInt(todayRows.length), { caption: `${fmtMoney(sum(todayRows))}` }),
-      ktile("Credited this month", fmtMoney(sum(thisMonth.filter((r) => Number(r.amount) > 0))), { unit: "USD", tone: "ok" }),
+      ktile("Credited this month", fmtMoney(sum(thisMonth.filter((r) => Number(r.amount) > 0))), { unit: MONEY.code, tone: "ok" }),
       ktile("Corrections this month", fmtInt(thisMonth.filter((r) => r.kind === "adjust").length), { caption: `${fmtMoney(sum(thisMonth.filter((r) => r.kind === "adjust")))} net` }),
-      ktile("Not paid yet", fmtMoney(sum(all.filter((r) => !r.paid))), { unit: "USD", tone: all.some((r) => !r.paid) ? "warn" : "", caption: "credited before the money arrived" }),
+      ktile("Not paid yet", fmtMoney(sum(all.filter((r) => !r.paid))), { unit: MONEY.code, tone: all.some((r) => !r.paid) ? "warn" : "", caption: "credited before the money arrived" }),
     ] : [
-      ktile("Charged this month", fmtMoney(-sum(thisMonth)), { unit: "USD" }),
+      ktile("Charged this month", fmtMoney(-sum(thisMonth)), { unit: MONEY.code }),
       ktile("Charges this month", fmtInt(thisMonth.length)),
-      ktile("Last 90 days", fmtMoney(-sum(all)), { unit: "USD" }),
+      ktile("Last 90 days", fmtMoney(-sum(all)), { unit: MONEY.code }),
     ]));
     const chips = FAC.map(([k, l, fn]) => ({ label: l, count: all.filter(fn).length, on: facet.has(k), onClick: () => { facet.has(k) ? facet.delete(k) : facet.add(k); load(); } }));
     const onChips = (idx) => { facet = new Set(idx.map((i) => FAC[i][0])); load(); };
@@ -2537,7 +2538,7 @@ async function pageRefill(root) {
       { label: "Customer", render: (r) => custLink(r) },
       { label: "Type", render: (r) => kindBadge(r.kind) },
       { label: "Amount", num: true, render: (r) => signed(r.amount, 2) },
-      { label: "Cur", render: () => mono("USD") },
+      { label: "Cur", render: () => mono(MONEY.code) },
       { label: "Before", num: true, render: (r) => h("span", { class: "muted" }, fmtMoney(before(r), 2)) },
       { label: "After", num: true, render: (r) => fmtMoney(r.balance_after, 2) },
       tab === "refills" ? { label: "Invoice", render: (r) => (r.invoice_no ? mono(r.invoice_no) : h("span", { class: "muted" }, "—")) } : null,
@@ -2574,7 +2575,7 @@ function recordRefill(methods, after) {
       const bal = Number(c.balance);
       const note = [v.via && `Via ${v.via}`, v.reference && `ref ${v.reference}`, v.note].filter(Boolean).join(" · ");
       const ok = await confirmBox(`Apply ${fmtMoney(amt)} to ${c.name}?`,
-        `Balance before ${fmtMoney(bal, 4)} → after ${fmtMoney(bal + amt, 4)} ${c.currency || "USD"}. ${v.kind === "topup" ? "An invoice number is given and a receipt is emailed if the customer has an email." : "Logged in the ledger and the audit log."}`, "Apply — credit balance");
+        `Balance before ${fmtMoney(bal, 4)} → after ${fmtMoney(bal + amt, 4)}. ${v.kind === "topup" ? "An invoice number is given and a receipt is emailed if the customer has an email." : "Logged in the ledger and the audit log."}`, "Apply — credit balance");
       if (!ok) return;
       await run(() => api("POST", `customers/${v.customer_id}/topup`, { amount: v.amount, kind: v.kind, note, unpaid: v.unpaid === "1" || v.unpaid === true }), "Refill applied.");
       close(); after();
@@ -2860,7 +2861,7 @@ const ALARM = {
   acd_below: ["Average call shorter than", "seconds"],
   no_calls: ["No calls for the period", ""],
   carrier_failures: ["Carrier failures above", "%"],
-  carrier_balance: ["Carrier balance below", "$"],
+  carrier_balance: ["Carrier balance below", "money"],
   failed_logins: ["Failed staff sign-ins above", "tries"],
 };
 async function pageAlarms(root) {
@@ -2869,7 +2870,7 @@ async function pageAlarms(root) {
     intro: "Checked every minute. An alarm sends at most one message per period, by email and Telegram. Set up mail and Telegram in Settings.",
     columns: [
       { label: "Watch", render: (r) => h("b", {}, ALARM[r.kind]?.[0] || r.kind) },
-      { label: "Level", render: (r) => (r.kind === "no_calls" ? "" : `${Number(r.threshold)} ${ALARM[r.kind]?.[1] || ""}`) },
+      { label: "Level", render: (r) => (r.kind === "no_calls" ? "" : r.kind === "carrier_balance" ? fmtMoney(r.threshold) : `${Number(r.threshold)} ${ALARM[r.kind]?.[1] || ""}`) },
       { label: "Period", render: (r) => `${r.period_minutes} min` },
       { label: "Carrier", render: (r) => (r.carrier_id ? nameIn(state.lk.carriers, r.carrier_id) : "") },
       { label: "Send to", render: (r) => [r.email, r.telegram_chat_id && `Telegram ${r.telegram_chat_id}`].filter(Boolean).join(", ") },
@@ -2888,7 +2889,7 @@ async function pageAlarms(root) {
 function editAlarm(row, reload) {
   const f = form([
     { name: "kind", label: "Watch", type: "select", options: Object.entries(ALARM).map(([k, v]) => [k, v[0]]) },
-    { name: "threshold", label: "Level", type: "money", help: "Percent, seconds, dollars or tries, as the watch says." },
+    { name: "threshold", label: "Level", type: "money", help: "Percent, seconds, money or tries, as the watch says." },
     { name: "period_minutes", label: "Period (minutes)", type: "number", default: 60, help: "5 minutes to 7 days." },
     { name: "min_calls", label: "Only with at least this many calls", type: "number", default: 10, help: "Stops alarms on tiny samples." },
     { name: "carrier_id", label: "Carrier", type: "select", int: true, options: opts(state.lk.carriers, "All carriers") },
@@ -2909,7 +2910,7 @@ async function pageBackups(root) {
   const st = await GET("settings");
   const editable = can("settings", "edit");
   const f = form([
-    { name: "backup_hour", label: "Daily backup at (UTC hour)", type: "number", help: "0 to 23." },
+    { name: "backup_hour", label: "Daily backup at (hour)", type: "number", help: `0 to 23, on the switch's clock (${ZONE || "UTC"}).` },
     { name: "backup_keep", label: "Keep this many", type: "number", help: "Older ones are deleted." },
   ], st);
   const body = h("div");
@@ -3083,13 +3084,64 @@ async function portalSettingsTab(el) {
   await Promise.all([loadSignup(), loadSections(), loadPlans(), loadReqs()]);
 }
 
+// "Asia/Kolkata" → "Asia/Kolkata (UTC+05:30)", with the difference as it is today
+const zoneLabel = (z) => {
+  try {
+    const off = new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "longOffset" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName").value;
+    return z === "UTC" ? "UTC" : `${z.replace(/_/g, " ")} (${off === "GMT" ? "UTC+00:00" : off.replace("GMT", "UTC")})`;
+  } catch { return z; }
+};
+function timezoneField(st) {
+  let mine = "", all = [];
+  try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; all = Intl.supportedValuesOf("timeZone"); } catch { /* old browser */ }
+  const list = [...new Set([mine, "UTC", st.timezone, ...all].filter(Boolean))];
+  return { name: "timezone", label: "Time zone", type: "select", search: true,
+    show: (v) => (v.timezone ? zoneLabel(v.timezone) : "Not chosen"),
+    options: [["", "Not chosen: days are counted in UTC, times show in each browser's zone"], ...list.map((z) => [z, zoneLabel(z) + (z === mine ? " · this browser" : "")])],
+    help: "The clock the whole switch runs on.",
+    more: "Today, this month, reports, number rent, daily limits, the backup hour and calling hours follow it, and staff, customers and resellers all see times in it. Stored records do not change: choosing another zone shows the same calls on that zone's days." };
+}
+function currencyField(st) {
+  const names = (() => { try { return new Intl.DisplayNames(["en"], { type: "currency" }); } catch { return null; } })();
+  const label = (c) => { try { return names ? `${c} · ${names.of(c)}` : c; } catch { return c; } };
+  return { name: "currency", label: "Currency",
+    show: () => (MONEY.code === "USD" ? "USD" : `${MONEY.code} · 1 USD = ${Number(st.usd_rate)} ${MONEY.code}`),
+    help: "Balances, plans, rates and invoices are in it.",
+    more: "Choose it before you add customers: amounts already on the switch are never converted. Any Call's own prices for numbers, texts and eSIM are in US dollars and are turned into your currency with the rate you enter here.",
+    open: async (vals, paint) => {
+      const d = await run(() => GET("settings/currency"));
+      const code = h("select", { "aria-label": "Currency" }, d.codes.map((c) => h("option", { value: c, selected: c === d.currency }, label(c))));
+      const rate = h("input", { type: "text", inputmode: "decimal", value: d.currency === "USD" ? "" : String(d.usd_rate), "aria-label": "Exchange rate" });
+      const rateText = h("span", {}), note = h("div", { class: "banner" });
+      const rateRow = h("label", { class: "field" }, rateText, rate, h("small", {}, "Any Call's prices are in US dollars. Change this when the exchange rate moves: prices from Any Call are recalculated."));
+      const plural = (n, one) => `${fmtInt(n)} ${one}${n === 1 ? "" : "s"}`;
+      const accounts = `${plural(d.customers, "customer")} and ${plural(d.resellers, "reseller")}`;
+      const redraw = () => {
+        const c = code.value;
+        rateRow.hidden = c === "USD"; rateText.textContent = `1 US dollar in ${c}`; rate.placeholder = c === d.currency ? String(d.usd_rate) : "for example 0.92";
+        note.hidden = c === d.currency;
+        note.replaceChildren(h("b", {}, "Amounts are not converted. "), `10.00 ${d.currency} becomes 10.00 ${c}, in balances, plans, rates and old records. ${accounts} change to ${c}.`);
+      };
+      code.addEventListener("change", () => { if (code.value !== d.currency) rate.value = ""; redraw(); });
+      redraw();
+      const close = drawer("Currency", h("div", { class: "form" }, h("label", { class: "field" }, h("span", {}, "Currency"), code), rateRow, note), [h("button", { class: "btn primary", type: "button", onclick: busy(async () => {
+        const c = code.value, changed = c !== d.currency;
+        if (changed && d.customers + d.resellers > 0 && !await confirmBox(`Change the currency to ${c}?`, "Amounts are not converted.", `Change to ${c}`, true,
+          { impact: [`10.00 ${d.currency} becomes 10.00 ${c}`, `${accounts} change to ${c}`, "Check your plans, rates and balances afterwards"] })) return;
+        const r = await run(() => api("PUT", "settings/currency", { currency: c, usd_rate: rate.value.trim().replace(/^(0,\d+|\d+,\d{1,2})$/, (s) => s.replace(",", ".")), confirm: changed }), "Saved.");
+        setMoneyStyle("code", r.currency); st.usd_rate = r.usd_rate; vals.currency = r.currency;
+        if (state.brand) state.brand.currency = r.currency;
+        close(); paint();
+      }) }, "Save")]);
+    } };
+}
 async function pageSettings(root) {
   const st = await GET("settings");
   const editable = can("settings", "edit");
   const testTo = h("input", { type: "text", placeholder: "you@example.com", "aria-label": "Test email address" });
   const testChat = h("input", { type: "text", placeholder: "-1001234567890", "aria-label": "Test chat ID" });
   // Any Call settings: a section list on the left (with counts), rows on the right; a switch or a value with "Change".
-  const save = (name, v) => api("PUT", "settings", stringify({ [name]: v }));
+  const save = async (name, v) => { const r = await api("PUT", "settings", stringify({ [name]: v })); if (name === "timezone") { setZone(v); if (state.brand) state.brand.timezone = v; } return r; };
   const opts2 = { onSave: save, editable };
   const F = {
     general: [
@@ -3100,6 +3152,8 @@ async function pageSettings(root) {
       { name: "invoice_prefix", label: "Invoice number starts with", placeholder: "INV-", help: "Every receipt and credit note number begins with this." },
       { name: "invoice_next", label: "Next invoice number", type: "number", help: "The number the next receipt gets." },
       { name: "default_low_balance_alert", label: "Low-balance alert for new customers", type: "money", help: "New customers are warned when their balance drops below this." },
+      timezoneField(st),
+      currencyField(st),
       { name: "translate_button", label: "Google Translate button", type: "bool", help: "Sends page text to Google when a user picks a language.",
         more: "A language button in the header of the admin panel and the customer portal, and on both sign-in pages. Off: no button, and the pages load nothing from Google." },
     ],

@@ -56,7 +56,7 @@ const acsIvr = (() => {
       if (!stepIn(f, id)) return id;
     }
   };
-  const myZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
+  const myZone = () => { if (ZONE) return ZONE; try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
   function newStep(f, type) {
     const st = { id: newId(f), type, x: 0, y: 0, links: {}, prompt: {} };
     if (type === "digits") Object.assign(st, { wait_secs: 5, tries: 3 });

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/currency"
 	"anycall-switch/internal/money"
 )
 
@@ -210,13 +211,16 @@ func Validate(kind string, o Options, rec []string) (Row, *Reject) {
 	out := Row{}
 	moneyField := func(name, label string, required bool) *Reject {
 		v := get(name)
-		v = strings.TrimPrefix(strings.TrimPrefix(v, "$"), "USD ")
+		v = bare(v)
 		if v == "" {
 			if required {
 				return rej("MISSING_RATE", name, "%s is empty.", label)
 			}
 			out[name] = "0.000000"
 			return nil
+		}
+		if dollars(v) {
+			return rej("BAD_RATE", name, "%s %q is in dollars, but this switch bills in %s.", label, v, currency.Code())
 		}
 		m, err := money.Parse(v)
 		if err != nil {
@@ -225,8 +229,8 @@ func Validate(kind string, o Options, rec []string) (Row, *Reject) {
 		if m < 0 {
 			return rej("NEGATIVE_RATE", name, "%s %q is negative.", label, v)
 		}
-		if m > 1000*1_000_000 {
-			return rej("RATE_TOO_HIGH", name, "%s %q is above 1000 per minute.", label, v)
+		if top := currency.Limit(1000); m > top {
+			return rej("RATE_TOO_HIGH", name, "%s %q is above %d per minute.", label, v, top/1_000_000)
 		}
 		out[name] = m.String()
 		return nil
@@ -334,7 +338,10 @@ func Validate(kind string, o Options, rec []string) (Row, *Reject) {
 			out["name"] = n
 			return nil
 		}, func() *Reject {
-			v := strings.TrimSuffix(strings.TrimPrefix(get("amount"), "$"), "%")
+			v := strings.TrimSuffix(bare(get("amount")), "%")
+			if dollars(v) {
+				return rej("BAD_AMOUNT", "amount", "Amount %q is in dollars, but this switch bills in %s.", get("amount"), currency.Code())
+			}
 			m, err := money.Parse(v)
 			if err != nil {
 				return rej("BAD_AMOUNT", "amount", "Amount %q is not a number.", get("amount"))
@@ -517,4 +524,18 @@ func Missing(kind string, m map[string]int) []string {
 		}
 	}
 	return out
+}
+
+// bare takes the switch's own currency mark off a price: "USD 0.012" and "$0.012", or "INR 1.05".
+func bare(v string) string {
+	v = strings.TrimSpace(v)
+	if currency.Code() == currency.Default {
+		v = strings.TrimPrefix(v, "$")
+	}
+	return strings.TrimSpace(strings.TrimPrefix(v, currency.Code()+" "))
+}
+
+// dollars says whether a price still carries a dollar mark after bare: it must not become another currency unnoticed.
+func dollars(v string) bool {
+	return currency.Code() != currency.Default && (strings.HasPrefix(v, "$") || strings.HasPrefix(v, "USD"))
 }

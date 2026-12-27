@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"anycall-switch/internal/clock"
 )
 
 // Reseller reports (Summary, CDR, Failed Calls, Blocked Calls) and white-label (Branding, Custom Domain).
@@ -20,12 +22,13 @@ func (a *API) rpSummary(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, to := dateRange(q.Get("from"), q.Get("to"))
 	group := q.Get("group")
+	at := clock.SQLLocal("d.started_at", from, to)
 	groups := map[string][2]string{
-		"day":            {"DATE(d.started_at) AS day", "day"},
-		"month":          {"DATE_FORMAT(d.started_at,'%Y-%m') AS month", "month"},
+		"day":            {"DATE(" + at + ") AS day", "day"},
+		"month":          {"DATE_FORMAT(" + at + ",'%Y-%m') AS month", "month"},
 		"customer":       {custNameSQL("cu", "d.customer_id") + " AS customer", "customer"},
-		"day_customer":   {"DATE(d.started_at) AS day, " + custNameSQL("cu", "d.customer_id") + " AS customer", "day, customer"},
-		"month_customer": {"DATE_FORMAT(d.started_at,'%Y-%m') AS month, " + custNameSQL("cu", "d.customer_id") + " AS customer", "month, customer"},
+		"day_customer":   {"DATE(" + at + ") AS day, " + custNameSQL("cu", "d.customer_id") + " AS customer", "day, customer"},
+		"month_customer": {"DATE_FORMAT(" + at + ",'%Y-%m') AS month, " + custNameSQL("cu", "d.customer_id") + " AS customer", "month, customer"},
 	}
 	k, has := groups[group]
 	if !has {
