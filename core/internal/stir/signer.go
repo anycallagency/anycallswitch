@@ -131,10 +131,12 @@ type Decision struct {
 const NotePlan = "the rate plan does not sign"
 
 // PlanRule is a rate plan's STIR/SHAKEN setting: Off stops signing for the plan's calls;
-// Max ("A", "B" or "C") is the best attestation the plan's calls may carry.
+// Max ("A", "B" or "C") is the best attestation the plan's calls may carry; Min ("A" or "B") is the
+// lowest level that is signed, anything else signs every level.
 type PlanRule struct {
 	Off bool
 	Max string
+	Min string
 }
 
 // ForCall decides whether and how to sign one outbound attempt.
@@ -190,6 +192,10 @@ func (s *Signer) ForCallPlan(ctx context.Context, carrierID, custID int64, plan 
 	d.Attest = Attest(custID != 0, owner.Int64, level, custID, p.Unknown)
 	if (plan.Max == "B" || plan.Max == "C") && d.Attest < plan.Max { // "A" < "B" < "C": the plan caps it
 		d.Attest = plan.Max
+	}
+	if (plan.Min == "A" || plan.Min == "B") && d.Attest > plan.Min {
+		d.Note = "level " + d.Attest + " is below the plan's level " + plan.Min
+		return d
 	}
 	if d.Attest == "A" && certOverride.Valid { // a number may announce its own certificate
 		var u string

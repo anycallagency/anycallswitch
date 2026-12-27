@@ -28,7 +28,7 @@ async function portalDeletionRequest(root) {
     const confirm = h("input", { type: "text", autocomplete: "off", placeholder: "DELETE" });
     ask = h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Delete my account")),
       h("div", { class: "card-body grid" },
-        h("p", {}, "When we approve the request we remove your name, email, phone, address and sign-in, disable your SIP accounts and release your numbers. We keep call records, invoices and payments as the law requires, without your personal details."),
+        h("p", {}, "When we approve the request we remove your name, email, phone, address and sign-in, delete your SIP accounts and release your numbers. We keep call records, invoices and payments as the law requires, without your personal details."),
         Number(d.balance) > 0 ? h("div", { class: "note" }, `Your balance is ${fmtMoney(d.balance)}. Ask us about a refund before the account is deleted — it cannot be used afterwards.`) : null,
         h("label", { class: "field" }, h("span", {}, "Reason"), reason),
         h("label", { class: "field" }, h("span", {}, "Type DELETE to confirm"), confirm),

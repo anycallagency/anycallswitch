@@ -398,7 +398,7 @@ func (a *API) portalSMSBulk(w http.ResponseWriter, r *http.Request) {
 				problems = append(problems, map[string]string{"number": n, "reason": string(ue)})
 			}
 			// a refusal that applies to every number (sender, money, daily limit) stops the send
-			if errors.Is(err, messaging.ErrNoFunds) || (queued == 0 && i == 0 && !strings.Contains(string(ue), n)) {
+			if messaging.NoMoney(err) || (queued == 0 && i == 0 && !strings.Contains(string(ue), n)) {
 				refused += len(nums) - i - 1
 				break
 			}

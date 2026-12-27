@@ -12,7 +12,8 @@ import (
 // Reseller reports (Summary, CDR, Failed Calls, Blocked Calls) and white-label (Branding, Custom Domain).
 // A call belongs to the reseller whose customer placed it.
 
-const rpCallFrom = ` FROM cdrs d JOIN customers cu ON cu.id=d.customer_id LEFT JOIN reseller_charges x ON x.cdr_id=d.id
+const rpCallFrom = ` FROM cdrs d LEFT JOIN customers cu ON cu.id=d.customer_id LEFT JOIN deleted_customers dx ON dx.id=d.customer_id
+	LEFT JOIN reseller_charges x ON x.cdr_id=d.id
 	LEFT JOIN sip_accounts s ON s.id=d.sip_account_id LEFT JOIN reseller_plans rp ON rp.rate_plan_id=d.rate_plan_id `
 
 func (a *API) rpSummary(w http.ResponseWriter, r *http.Request) {
@@ -22,9 +23,9 @@ func (a *API) rpSummary(w http.ResponseWriter, r *http.Request) {
 	groups := map[string][2]string{
 		"day":            {"DATE(d.started_at) AS day", "day"},
 		"month":          {"DATE_FORMAT(d.started_at,'%Y-%m') AS month", "month"},
-		"customer":       {"cu.name AS customer", "customer"},
-		"day_customer":   {"DATE(d.started_at) AS day, cu.name AS customer", "day, customer"},
-		"month_customer": {"DATE_FORMAT(d.started_at,'%Y-%m') AS month, cu.name AS customer", "month, customer"},
+		"customer":       {custNameSQL("cu", "d.customer_id") + " AS customer", "customer"},
+		"day_customer":   {"DATE(d.started_at) AS day, " + custNameSQL("cu", "d.customer_id") + " AS customer", "day, customer"},
+		"month_customer": {"DATE_FORMAT(d.started_at,'%Y-%m') AS month, " + custNameSQL("cu", "d.customer_id") + " AS customer", "month, customer"},
 	}
 	k, has := groups[group]
 	if !has {
@@ -34,7 +35,7 @@ func (a *API) rpSummary(w http.ResponseWriter, r *http.Request) {
 		COALESCE(SUM(d.charge),0) AS sell, COALESCE(SUM(x.cost),0) AS buy, COALESCE(SUM(d.charge),0)-COALESCE(SUM(x.cost),0) AS profit,
 		ROUND(100*COALESCE(SUM(d.disposition='ANSWERED'),0)/NULLIF(COUNT(*),0),1) AS asr,
 		ROUND(COALESCE(SUM(d.billsec),0)/NULLIF(SUM(d.disposition='ANSWERED'),0)/60,2) AS acd`
-	where := `WHERE cu.reseller_id=? AND d.started_at>=? AND d.started_at<?`
+	where := `WHERE COALESCE(cu.reseller_id, dx.reseller_id)=? AND d.started_at>=? AND d.started_at<?`
 	args := []any{resellerID(r), from, to}
 	if c := q.Get("customer_id"); c != "" {
 		where, args = where+" AND d.customer_id=?", append(args, intOf(c))
@@ -52,7 +53,7 @@ func (a *API) rpSummary(w http.ResponseWriter, r *http.Request) {
 func (a *API) rpCDRs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, to := dateRange(q.Get("from"), q.Get("to"))
-	where := `WHERE cu.reseller_id=? AND d.started_at>=? AND d.started_at<?`
+	where := `WHERE COALESCE(cu.reseller_id, dx.reseller_id)=? AND d.started_at>=? AND d.started_at<?`
 	args := []any{resellerID(r), from, to}
 	switch q.Get("kind") {
 	case "failed":
@@ -64,7 +65,7 @@ func (a *API) rpCDRs(w http.ResponseWriter, r *http.Request) {
 	}
 	if s := strings.TrimSpace(q.Get("q")); s != "" {
 		like := "%" + s + "%"
-		where += ` AND (d.dst LIKE ? OR d.src LIKE ? OR cu.name LIKE ? OR s.username LIKE ? OR d.destination LIKE ?)`
+		where += ` AND (d.dst LIKE ? OR d.src LIKE ? OR ` + custNameSQL("cu", "d.customer_id") + ` LIKE ? OR s.username LIKE ? OR d.destination LIKE ?)`
 		args = append(args, strings.TrimPrefix(s, "+")+"%", like, like, like, like)
 	}
 	if c := q.Get("customer_id"); c != "" {
@@ -74,7 +75,7 @@ func (a *API) rpCDRs(w http.ResponseWriter, r *http.Request) {
 		where, args = where+" AND d.sip_code=?", append(args, intOf(c))
 	}
 	limit := clampInt(q.Get("limit"), 100, 1, 5000)
-	rows, err := cliRows(r.Context(), a.DB, `SELECT d.id, d.started_at, d.direction, d.customer_id, cu.name AS customer, s.username AS sip_account,
+	rows, err := cliRows(r.Context(), a.DB, `SELECT d.id, d.started_at, d.direction, d.customer_id, `+custNameSQL("cu", "d.customer_id")+` AS customer, s.username AS sip_account,
 		d.src, d.dst, d.destination, d.duration, d.billsec, d.disposition, d.sip_code, d.hangup_cause, d.reason, rp.name AS plan,
 		d.sell_rate, d.charge, x.buy_rate, x.cost, d.charge-COALESCE(x.cost,0) AS profit`+rpCallFrom+where+
 		` ORDER BY d.started_at DESC, d.id DESC LIMIT ? OFFSET ?`, append(args, limit, clampInt(q.Get("offset"), 0, 0, 1<<30))...)

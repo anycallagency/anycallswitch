@@ -89,8 +89,9 @@ func (e *Engine) onCDRTx(ctx context.Context, tx *sql.Tx, r callRecord, charge, 
 	}
 	var resID int64
 	var buyPlan sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT r.id, r.buy_plan_id FROM customers c JOIN resellers r ON r.id=c.reseller_id WHERE c.id=?`,
-		r.custID.Int64).Scan(&resID, &buyPlan)
+	// a customer deleted during the call still belongs to its reseller
+	err := tx.QueryRowContext(ctx, `SELECT r.id, r.buy_plan_id FROM resellers r WHERE r.id=COALESCE((SELECT reseller_id FROM customers WHERE id=?),
+		(SELECT reseller_id FROM deleted_customers WHERE id=?))`, r.custID.Int64, r.custID.Int64).Scan(&resID, &buyPlan)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -101,7 +102,7 @@ func (e *Engine) onCDRTx(ctx context.Context, tx *sql.Tx, r callRecord, charge, 
 	// wallet pays what the customer paid: the reseller earns nothing and the platform loses nothing.
 	resCost, rate, pricedBy, prefix := charge, r.sell.RatePerMin, "sell_price", r.prefix
 	if buyPlan.Valid {
-		buy, found, err := lookupRate(ctx, e.DB, `SELECT prefix, description, rate, connect_fee, increment, min_seconds, free_seconds, route_group_id
+		buy, found, err := lookupRate(ctx, tx, `SELECT prefix, description, rate, connect_fee, increment, min_seconds, free_seconds, route_group_id
 			FROM rates WHERE status='active' AND plan_id=? AND prefix IN `, buyPlan.Int64, r.dst)
 		if err != nil {
 			return err

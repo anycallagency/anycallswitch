@@ -33,6 +33,9 @@ func creditTx(ctx context.Context, tx *sql.Tx, custID int64, amt money.Micro, ki
 	var balRaw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT balance FROM customers WHERE id=? FOR UPDATE`, custID).Scan(&balRaw); err != nil {
 		if err == sql.ErrNoRows {
+			if isDeletedCustomer(ctx, tx, custID) {
+				return 0, 0, errCustomerGone
+			}
 			return 0, 0, badInput("Customer not found.")
 		}
 		return 0, 0, err
@@ -146,28 +149,49 @@ func (a *API) topup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := currentUser(r)
-	_, after, err := a.credit(r.Context(), id, amt, kind, in.Note, u.Username, !in.Unpaid)
+	tx, err := a.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	key, done := a.idemClaim(w, r, tx, idemPrint("customer", id, amt, kind, in.Note, in.Unpaid))
+	if done {
+		return
+	}
+	_, after, err := creditTx(r.Context(), tx, id, amt, kind, in.Note, u.Username, !in.Unpaid)
 	if err != nil {
 		a.writeError(w, err)
 		return
 	}
+	answer := map[string]string{"balance": after.String()}
+	if err := idemStore(r.Context(), tx, key, answer); err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		serverError(w, err)
+		return
+	}
+	a.receiptMail(id, kind, amt, after)
 	a.audit(r, u, kind, fmt.Sprintf("customers #%d", id), amt.String())
-	ok(w, map[string]string{"balance": after.String()})
+	ok(w, answer)
 }
 
-const ledgerCols = `l.id, l.customer_id, c.name, l.kind, l.amount, l.balance_after, l.note, l.paid, l.invoice_no, l.receipt, l.created_by, l.created_at`
+// ledgerCols goes with "FROM ledger l LEFT JOIN customers c": the customer may be deleted.
+var ledgerCols = `l.id, l.customer_id, ` + custNameSQL("c", "l.customer_id") + `, c.id IS NULL, l.kind, l.amount, l.balance_after, l.note, l.paid, l.invoice_no, l.receipt, l.created_by, l.created_at`
 
 func scanLedger(rows *sql.Rows) ([]map[string]any, error) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, cid int64
 		var name, kind, amt, after, note, invoice, receipt, by string
-		var paid bool
+		var paid, gone bool
 		var at time.Time
-		if err := rows.Scan(&id, &cid, &name, &kind, &amt, &after, &note, &paid, &invoice, &receipt, &by, &at); err != nil {
+		if err := rows.Scan(&id, &cid, &name, &gone, &kind, &amt, &after, &note, &paid, &invoice, &receipt, &by, &at); err != nil {
 			return nil, err
 		}
-		out = append(out, map[string]any{"id": id, "customer_id": cid, "customer": name, "kind": kind, "amount": amt, "balance_after": after,
+		out = append(out, map[string]any{"id": id, "customer_id": cid, "customer": name, "customer_deleted": gone, "kind": kind, "amount": amt, "balance_after": after,
 			"note": note, "paid": paid, "invoice_no": invoice, "has_receipt": receipt != "", "created_by": by, "created_at": at})
 	}
 	return out, rows.Err()
@@ -182,7 +206,7 @@ func (a *API) ledger(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Customer not found.")
 		return
 	}
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT `+ledgerCols+` FROM ledger l JOIN customers c ON c.id=l.customer_id
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT `+ledgerCols+` FROM ledger l LEFT JOIN customers c ON c.id=l.customer_id
 		WHERE l.customer_id=? ORDER BY l.id DESC LIMIT 500`, id)
 	if err != nil {
 		serverError(w, err)
@@ -227,7 +251,7 @@ func (a *API) ledgerAll(w http.ResponseWriter, r *http.Request) {
 		where, args = append(where, "l.paid=?"), append(args, paid[0])
 	}
 	if v := strings.TrimSpace(q.Get("q")); v != "" {
-		where, args = append(where, "(c.name LIKE ? OR l.invoice_no LIKE ? OR l.note LIKE ?)"), append(args, "%"+v+"%", "%"+v+"%", "%"+v+"%")
+		where, args = append(where, "("+custNameSQL("c", "l.customer_id")+" LIKE ? OR l.invoice_no LIKE ? OR l.note LIKE ?)"), append(args, "%"+v+"%", "%"+v+"%", "%"+v+"%")
 	}
 	sw, sa := custScope(r, "l.customer_id")
 	w2 := strings.Join(where, " AND ") + sw
@@ -235,10 +259,10 @@ func (a *API) ledgerAll(w http.ResponseWriter, r *http.Request) {
 	var total int64
 	var sum, unpaid sql.NullString
 	a.DB.QueryRowContext(r.Context(), `SELECT COUNT(*), SUM(l.amount), SUM(CASE WHEN l.paid=0 THEN l.amount ELSE 0 END)
-		FROM ledger l JOIN customers c ON c.id=l.customer_id WHERE `+w2, args...).Scan(&total, &sum, &unpaid)
+		FROM ledger l LEFT JOIN customers c ON c.id=l.customer_id WHERE `+w2, args...).Scan(&total, &sum, &unpaid)
 	limit := clampInt(q.Get("limit"), 100, 1, 1000)
 	offset := clampInt(q.Get("offset"), 0, 0, 1<<30)
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT `+ledgerCols+` FROM ledger l JOIN customers c ON c.id=l.customer_id
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT `+ledgerCols+` FROM ledger l LEFT JOIN customers c ON c.id=l.customer_id
 		WHERE `+w2+` ORDER BY l.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		serverError(w, err)
@@ -259,18 +283,19 @@ func (a *API) ledgerAll(w http.ResponseWriter, r *http.Request) {
 func (a *API) invoiceData(ctx context.Context, ledgerID int64) (map[string]any, int64, error) {
 	var cid int64
 	var name, company, email, addr, city, country, vat, kind, amt, note, invoice string
-	var paid bool
+	var paid, gone bool
 	var at time.Time
-	err := a.DB.QueryRowContext(ctx, `SELECT l.customer_id, c.name, c.company, c.email, c.address, c.city, c.country, c.vat_number,
+	err := a.DB.QueryRowContext(ctx, `SELECT l.customer_id, c.id IS NULL, COALESCE(c.name,x.name,''), COALESCE(c.company,x.company,''), COALESCE(c.email,x.email,''),
+			COALESCE(c.address,x.address,''), COALESCE(c.city,x.city,''), COALESCE(c.country,x.country,''), COALESCE(c.vat_number,x.vat_number,''),
 			l.kind, l.amount, l.note, l.paid, l.invoice_no, l.created_at
-		FROM ledger l JOIN customers c ON c.id=l.customer_id WHERE l.id=?`, ledgerID).
-		Scan(&cid, &name, &company, &email, &addr, &city, &country, &vat, &kind, &amt, &note, &paid, &invoice, &at)
+		FROM ledger l LEFT JOIN customers c ON c.id=l.customer_id LEFT JOIN deleted_customers x ON x.id=l.customer_id WHERE l.id=?`, ledgerID).
+		Scan(&cid, &gone, &name, &company, &email, &addr, &city, &country, &vat, &kind, &amt, &note, &paid, &invoice, &at)
 	if err != nil {
 		return nil, 0, err
 	}
 	set, _ := store.Settings(ctx, a.DB)
 	return map[string]any{
-		"id": ledgerID, "invoice_no": invoice, "kind": kind, "amount": amt, "note": note, "paid": paid, "created_at": at,
+		"id": ledgerID, "invoice_no": invoice, "kind": kind, "amount": amt, "note": note, "paid": paid, "created_at": at, "customer_deleted": gone,
 		"customer": map[string]string{"name": name, "company": company, "email": email, "address": addr, "city": city, "country": country, "vat_number": vat},
 		"seller":   map[string]string{"name": set["company_name"], "address": set["company_address"]},
 	}, cid, nil
@@ -410,9 +435,9 @@ func (a *API) paymentsList(w http.ResponseWriter, r *http.Request) {
 		where, args = append(where, inSQL("p.customer_id", len(custs))), append(args, custs...)
 	}
 	sw, sa := custScope(r, "p.customer_id")
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT p.id, p.customer_id, c.name, p.provider, COALESCE(m.name,''), COALESCE(p.provider_ref,''),
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT p.id, p.customer_id, `+custNameSQL("c", "p.customer_id")+`, c.id IS NULL, p.provider, COALESCE(m.name,''), COALESCE(p.provider_ref,''),
 			p.amount, p.fee, p.status, p.note, p.ledger_id, p.created_at, p.paid_at
-		FROM payments p JOIN customers c ON c.id=p.customer_id LEFT JOIN payment_methods m ON m.id=p.payment_method_id
+		FROM payments p LEFT JOIN customers c ON c.id=p.customer_id LEFT JOIN payment_methods m ON m.id=p.payment_method_id
 		WHERE `+strings.Join(where, " AND ")+sw+` ORDER BY p.id DESC LIMIT ?`, append(append(args, sa...), clampInt(q.Get("limit"), 200, 1, 1000))...)
 	if err != nil {
 		serverError(w, err)
@@ -423,11 +448,12 @@ func (a *API) paymentsList(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, cid int64
 		var name, prov, method, ref, amt, fee, status, note string
+		var gone bool
 		var lid sql.NullInt64
 		var at time.Time
 		var paidAt sql.NullTime
-		rows.Scan(&id, &cid, &name, &prov, &method, &ref, &amt, &fee, &status, &note, &lid, &at, &paidAt)
-		row := map[string]any{"id": id, "customer_id": cid, "customer": name, "provider": prov, "method": method, "reference": ref,
+		rows.Scan(&id, &cid, &name, &gone, &prov, &method, &ref, &amt, &fee, &status, &note, &lid, &at, &paidAt)
+		row := map[string]any{"id": id, "customer_id": cid, "customer": name, "customer_deleted": gone, "provider": prov, "method": method, "reference": ref,
 			"amount": amt, "fee": fee, "status": status, "note": note, "ledger_id": nil, "created_at": at, "paid_at": nil}
 		if lid.Valid {
 			row["ledger_id"] = lid.Int64
@@ -919,6 +945,10 @@ func (a *API) carrierTopup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	key, done := a.idemClaim(w, r, tx, idemPrint("carrier", id, amt, in.Note))
+	if done {
+		return
+	}
 	var balRaw string
 	if err := tx.QueryRowContext(r.Context(), `SELECT balance FROM carriers WHERE id=? FOR UPDATE`, id).Scan(&balRaw); err != nil {
 		fail(w, http.StatusNotFound, "Carrier not found.")
@@ -932,12 +962,17 @@ func (a *API) carrierTopup(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	answer := map[string]string{"balance": after.String()}
+	if err := idemStore(r.Context(), tx, key, answer); err != nil {
+		serverError(w, err)
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		serverError(w, err)
 		return
 	}
 	a.audit(r, currentUser(r), "carrier_topup", fmt.Sprintf("carriers #%d", id), amt.String())
-	ok(w, map[string]string{"balance": after.String()})
+	ok(w, answer)
 }
 
 func (a *API) carrierLedger(w http.ResponseWriter, r *http.Request) {

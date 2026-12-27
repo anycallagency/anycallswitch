@@ -36,7 +36,7 @@ function stirChain(items) {
     h("div", {}, h("b", {}, c.name), c.note ? h("small", {}, c.note) : null),
     h("span", { class: "mono st-cd" }, c.detail || (c.ok ? "OK" : "MISSING")))));
 }
-const stirStateTone = (st) => ({ LIVE: "ok", EXPIRED: "err", MISSING: "err", INCOMPLETE: "warn" }[st] ?? "warn");
+const stirStateTone = (st) => ({ LIVE: "ok", EXPIRED: "err", MISSING: "err", INCOMPLETE: "warn", OFF: "" }[st] ?? (st.startsWith("ON ") ? "ok" : "warn"));
 const stirDays = (d, expired) => expired ? h("b", { class: "bad" }, "EXPIRED") : h("span", { class: "mono " + (d < 14 ? "bad" : d < 30 ? "st-warn" : "") }, String(d));
 const stirTiles = (...t) => h("div", { class: "kgrid kstrip" }, t.filter(Boolean));
 const stirToCSV = (columns, rows) => {
@@ -69,14 +69,16 @@ async function pageStirOverview(root) {
     cert ? (cert.expired ? statusBadge("bad", "Certificate expired") : statusBadge("ok", "Certificate valid")) : statusBadge("warn", "No certificate"),
     [h("a", { class: "btn", href: "#/stir-identity" }, "Run an identity test"), h("button", { class: "btn", type: "button", onclick: reload }, icon("l-refresh"), "Refresh")]);
 
-  const ast = d.asterisk || {};
+  const ast = d.asterisk || {}, ib = d.inbound || {};
+  const counted = ib.pass_24h != null; // null: too many calls to count now
+  const vPass = d.verify_24h.pass + (ib.pass_24h || 0), vFail = d.verify_24h.fail + (ib.fail_24h || 0);
   const tiles = stirTiles(
     ktile("TN rows", fmtInt(d.tn_count), { sub: "realtime", caption: `${fmtInt(d.tn_a)} at A · ${fmtInt(d.tn_overrides)} pinned` }),
     ktile("Trunks signing", fmtInt(d.trunks_signing), { sub: `of ${d.trunks.length}`, tone: d.trunks_signing ? "ok" : "" }),
     ktile("Asterisk", !ast.configured ? "not set" : ast.connected ? "running" : "down", { tone: ast.connected ? "ok" : "crit", caption: ast.connected ? "manager connected" : "manager not connected" }),
     ktile("PJSIP endpoints", fmtInt(ast.endpoints), { caption: "SIP accounts and trunks" }),
     ktile("Signed (24h)", fmtInt(d.signed_24h), { sub: d.unsigned_24h ? `${fmtInt(d.unsigned_24h)} not signed` : "none refused", caption: `A ${d.by_attest.A} · B ${d.by_attest.B} · C ${d.by_attest.C}` }),
-    ktile("Verifications (24h)", fmtInt(d.verify_24h.pass), { sub: `pass · ${fmtInt(d.verify_24h.fail)} fail`, tone: d.verify_24h.fail ? "warn" : "" }));
+    ktile("Verifications (24h)", counted ? fmtInt(vPass) : "—", { sub: counted ? `pass · ${fmtInt(vFail)} fail` : "too many to count now", tone: counted && vFail ? "warn" : "", caption: `${fmtInt(ib.tool_24h || 0)} by hand` }));
 
   const outNote = {
     LIVE: "Every outbound call on a signing trunk gets a signed Identity header.",
@@ -90,10 +92,14 @@ async function pageStirOverview(root) {
     h("div", { class: "card-body" }, h("p", { class: "muted st-note" }, note), chain, foot ? h("p", { class: "mono st-foot" }, foot) : null));
   const outbound = path("Outbound signing", d.state, outNote, stirChain(d.checks.map((c) => ({ ...c, detail: c.ok ? "OK" : "NO" }))),
     `unknown numbers sign at ${d.unknown_attest} · ${d.us_only ? "US and Canada calls only" : "all destinations"}`);
-  const inbound = path("Inbound verification", "OFF — NOT BUILT", "Calls arriving from carriers are not checked against their Identity header. Paste a header on Identity Verification to check one by hand.",
-    stirChain([{ name: "Inbound verification on calls", ok: false, note: "Not built in this version.", detail: "OFF" },
-      { name: "Manual verification tool", ok: true, note: "Identity Verification checks a pasted header with a held or pasted certificate.", detail: `${fmtInt((d.inbound || {}).tool_24h || 0)} in 24h` }]),
-    "verification results are kept on Identity Verification");
+  const on = Number(ib.plans_on) || 0, plansN = (n) => `${fmtInt(n)} ${n === 1 ? "plan" : "plans"}`;
+  const inbound = path("Inbound verification", on ? `ON for ${plansN(on)}` : "OFF",
+    on ? "Calls to numbers of customers on these plans are checked against their Identity header before the phone rings." : "Incoming calls are not checked. Switch it on for a plan: Rates → Plans, tab STIR/SHAKEN.",
+    stirChain([
+      { name: "Plans that check incoming calls", ok: on > 0, info: !on, note: ib.plans_refusing ? `${plansN(Number(ib.plans_refusing))} ${Number(ib.plans_refusing) === 1 ? "refuses" : "refuse"} calls whose check fails.` : on ? "Results are only recorded; no call is refused." : "No plan checks incoming calls.", detail: on ? fmtInt(on) : "OFF" },
+      { name: "Trusted authorities", ok: Number(ib.trusted_cas) > 0, info: !on, note: Number(ib.trusted_cas) ? "Signers are believed when one of these issued their certificate." : "None set, so no call can pass the check. Add them on Identity Verification.", detail: Number(ib.trusted_cas) ? fmtInt(ib.trusted_cas) : "NONE" },
+      { name: "Results in 24 hours", ok: on > 0 && counted && !Number(ib.fail_24h), info: !on || !counted || Number(ib.fail_24h) > 0, note: !counted ? "Too many calls to count now." : `${fmtInt(ib.pass_24h || 0)} passed, ${fmtInt(ib.fail_24h || 0)} failed, ${fmtInt(ib.unchecked_24h || 0)} not judged, ${fmtInt(ib.none_24h || 0)} without a signature.`, detail: counted ? `${fmtInt(ib.refused_24h || 0)} refused` : "—" }]),
+    "every result is kept on Identity Verification");
 
   const certCard = stirCard("Certificate", cert ? stirRows([
     ["Status", cert.state, statusBadge(cert.state === "VALID" ? "ok" : cert.state === "EXPIRING_SOON" ? "warn" : "bad", cert.state.replace("_", " "))],
@@ -408,46 +414,90 @@ async function pageStirIdentity(root) {
 }
 
 // ------------------------------------------------------------------ identity verification
+const STIR_RESULT = { pass: ["ok", "PASS"], fail: ["bad", "FAIL"], none: ["", "NO SIGNATURE"], unchecked: ["warn", "NOT JUDGED"] };
+const stirResult = (r) => { const [tone, t] = STIR_RESULT[r] || ["", r]; return statusBadge(tone, t); };
+
+/* Trusted authorities: whose signers are believed when an incoming call is checked. */
+async function stirCAs(slot, editable) {
+  const load = () => stirCAs(slot, editable);
+  const rows = (await GET("stir/cas")).rows || [];
+  const add = () => {
+    const f = form([
+      { name: "pem", label: "Certificates (PEM)", type: "textarea", required: true, placeholder: "-----BEGIN CERTIFICATE-----", help: "One or more CA certificates, one below the other." },
+      { name: "name", label: "Name", placeholder: "Approved authorities 2027", help: "Shown in this panel only. Empty, or with several certificates: the name in each certificate." },
+    ]);
+    f.inputs.pem.closest(".field").after(stirFilePick(f.inputs.pem, ".pem,.crt,.cer,application/x-pem-file"));
+    const close = drawer("Add trusted authorities", f.el, [h("button", { class: "btn primary", type: "button", onclick: busy(async () => {
+      await run(() => api("POST", "stir/cas", f.read()), "Trusted authorities saved."); close(); load();
+    }) }, "Save")], { sub: "Get the list of approved authorities from the body that runs STIR/SHAKEN in your country. Add only certificates you got from there." });
+  };
+  const del = async (c) => {
+    if (!await confirmBox("Remove this authority?", "Its signers are no longer believed.", "Remove", true, { impact: [
+      `"${c.name || c.subject}" leaves the list.`, rows.some((x) => x.id !== c.id && !x.expired) ? "Calls signed under it fail the check, and plans that refuse such calls refuse them." : "It is the last one: no call can pass the check until you add another."] })) return;
+    await run(() => api("DELETE", `stir/cas/${c.id}`), "Authority removed."); load();
+  };
+  slot.replaceChildren(stirCard("Trusted authorities", h("div", {},
+    rows.some((c) => !c.expired) ? null : h("div", { class: "note warn st-inset" }, "No valid trusted authority is set. A right signature then shows as NOT JUDGED, because the switch cannot know who signed it."),
+    table([
+      { label: "Name", key: "name", cls: "wrap", render: (c) => h("div", { title: c.fingerprint }, c.name || c.subject, c.name && c.subject && c.name !== c.subject ? h("small", { class: "muted st-block" }, c.subject) : null) },
+      { label: "Expires", key: "not_after", render: (c) => fmtTime(c.not_after) },
+      { label: "Days", key: "days_left", render: (c) => stirDays(c.days_left, c.expired) },
+    ], rows, { emptyTitle: "No trusted authorities", emptyText: "Add the CA certificates of the authorities approved in your country.",
+      actions: editable ? () => [{ label: "Remove", icon: "l-trash", tone: "crit", run: del }] : null })),
+  { flat: true, sub: "for incoming calls", right: editable ? h("button", { class: "btn small", type: "button", onclick: add }, icon("plus"), "Add") : null }));
+}
+
 async function pageStirVerify(root) {
   const editable = can("stir", "edit");
-  stirHead("Identity Verification", "Checks an Identity header the way a terminating carrier would: signature, certificate, freshness and claims. Results are kept below.", null, null);
+  stirHead("Identity Verification", "The results of signature checks on incoming calls and on this page, and the authorities whose signers are believed. Which calls are checked is set on each plan.", null, null);
   const out = h("div");
   const hist = h("div");
+  const cas = h("div");
   const columns = [
     { label: "Time", key: "at", render: (r) => fmtTime(r.at) },
-    { label: "Source", key: "source", render: (r) => r.source === "tool" ? "This page" : "Inbound call" },
+    { label: "Source", key: "source", render: (r) => r.source === "tool" ? "This page" : "Incoming call" },
     { label: "From", key: "orig", render: (r) => stirMono(r.orig) },
     { label: "To", key: "dest", render: (r) => stirMono(r.dest) },
+    { label: "Customer", key: "customer" },
+    { label: "Trunk", key: "carrier" },
     { label: "Attest", key: "attest", render: (r) => stirAttest(r.attest) },
-    { label: "Result", key: "result", render: (r) => statusBadge(r.result === "pass" ? "ok" : "bad", r.result === "pass" ? "PASS" : "FAIL") },
-    { label: "Failed checks", key: "detail", cls: "wrap", render: (r) => stirMuted(r.detail || "—") },
+    { label: "Result", key: "result", render: (r) => stirResult(r.result) },
+    { label: "Call", key: "refused", render: (r) => r.source === "tool" ? stirMuted("—") : r.refused ? statusBadge("bad", "Refused") : "Let through" },
+    { label: "Details", key: "detail", cls: "wrap", render: (r) => stirMuted(r.detail || "—") },
     { label: "By", key: "by" },
   ];
+  const pickF = (name, label, opts) => { const el = h("select", { "aria-label": label, "data-multi": "0", onchange: () => loadHist() }, [["", label], ...opts].map(([v, t]) => h("option", { value: v }, t))); el.name = name; filterDefault(el, ""); return el; };
+  const flt = [pickF("source", "Any source", [["inbound", "Incoming calls"], ["tool", "This page"]]),
+    pickF("result", "Any result", [["pass", "Pass"], ["fail", "Fail"], ["unchecked", "Not judged"], ["none", "No signature"]])];
   const loadHist = async () => {
-    const d = await GET("stir/verifications");
+    const on = flt.filter((el) => el.value);
+    const q = new URLSearchParams([["source", "inbound,tool"], ["limit", "200"]]); // without a source the API gives only the tool's
+    on.forEach((el) => q.set(el.name, el.value));
+    const d = await GET("stir/verifications?" + q);
     hist.replaceChildren(h("h2", { class: "st-sect" }, "Verification results"), table(columns, d.rows, { card: true, columnsKey: "stir-verify",
-      toolbar: { onRefresh: loadHist, onExport: () => downloadText(`stir-verifications-${today()}.csv`, stirToCSV(columns, d.rows || [])) },
-      emptyTitle: "No verifications yet.", emptyText: "Paste an Identity header above to check it." }));
+      toolbar: { filters: flt, onRefresh: loadHist, onExport: () => downloadText(`stir-verifications-${today()}.csv`, stirToCSV(columns, d.rows || [])) },
+      footNote: (d.rows || []).length === 200 ? "The newest 200 results. Filter to see others." : null, emptyTitle: on.length ? "No results match." : "No verifications yet.", emptyText: on.length ? "Change or clear the filters." : "Switch on inbound verification for a plan, or paste an Identity header above." }));
   };
   const f = form([
     { name: "identity", label: "Identity header", type: "textarea", wide: true, placeholder: "eyJhbGciOiJFUzI1NiIs…;info=<https://…>;alg=ES256;ppt=shaken", required: true },
-    { name: "cert_pem", label: "Signer's certificate (optional)", type: "textarea", wide: true, placeholder: "-----BEGIN CERTIFICATE-----", help: "Leave empty to use a certificate this switch holds for the same x5u address. The switch does not download certificates." },
+    { name: "cert_pem", label: "Signer's certificate (optional)", type: "textarea", wide: true, placeholder: "-----BEGIN CERTIFICATE-----", help: "The signer's first, then the others of its file. Leave empty to use a certificate this switch holds for the same x5u address. This page does not download certificates." },
     { name: "max_age", label: "Allowed age (seconds)", type: "number", default: 60, help: "RFC 8224 allows 60 seconds. Raise it to check an old header from a log." },
   ]);
-  root.replaceChildren(h("div", { class: "grid" },
+  root.replaceChildren(h("div", { class: "grid" }, h("div", { class: editable ? "st-two" : "" },
     editable ? stirCard("Verify an Identity header", h("div", {}, f.el, h("div", { class: "toolbar end" }, h("button", { class: "btn primary", type: "button", onclick: busy(async () => {
       const r = await run(() => api("POST", "stir/verify", f.read()));
       out.replaceChildren(stirCard("Result", h("div", { class: "grid" },
-        h("div", { class: "st-result " + (r.valid ? "ok" : "bad") }, h("b", {}, r.valid ? "Valid — the signature checks out" : "Not valid"),
+        h("div", { class: "st-result " + (r.valid ? "ok" : r.result === "unchecked" ? "" : "bad") }, h("b", {}, r.valid ? "Valid — the signature checks out" : r.result === "unchecked" ? "Not judged" : "Not valid"),
           stirMuted(r.cert_source ? `Certificate: ${r.cert_source === "pasted" ? "pasted" : "held by this switch"}` : "No certificate to check against")),
-        stirChain((r.checks || []).map((c) => ({ ...c, detail: c.ok ? "PASS" : "FAIL" }))),
+        stirChain([...(r.checks || []).map((c) => ({ ...c, detail: c.ok ? "PASS" : "FAIL" })),
+          ...(r.result === "unchecked" ? [{ name: r.cert_source ? "Certificate chains to a trusted CA" : "Signature matches the certificate", info: true, note: r.note, detail: "NOT JUDGED" }] : [])]),
         h("div", { class: "st-two even" }, h("div", {}, h("small", { class: "muted" }, "Header"), stirPre(JSON.stringify(r.header, null, 2))),
           h("div", {}, h("small", { class: "muted" }, "Payload"), stirPre(JSON.stringify(r.claims, null, 2)))),
         stirRows([["Signed at", r.iat_time ? fmtTime(r.iat_time) : "—"], ["Header parameters", Object.entries(r.params || {}).map(([k, v]) => `${k}=${v}`).join("; ") || "—"]]))));
       loadHist();
-    }) }, "Verify"))), { sub: "nothing is sent anywhere" }) : null,
+    }) }, "Verify"))), { sub: "nothing is sent anywhere" }) : null, cas),
     out, hist));
-  await loadHist();
+  await Promise.all([stirCAs(cas, editable), loadHist()]);
 }
 
 // ------------------------------------------------------------------ signing TNs
@@ -834,7 +884,7 @@ async function abuseDetail(root, id) {
         { label: "To", key: "dst", render: (x) => stirMono(x.dst) },
         { label: "Result", key: "disposition", render: (x) => statusBadge(x.disposition) },
         { label: "Seconds", key: "billsec", num: true, render: (x) => fmtInt(x.billsec) },
-        { label: "Customer", key: "customer", render: (x) => x.customer_id ? h("a", { href: `#/customers?id=${x.customer_id}` }, x.customer) : stirMuted("—") },
+        { label: "Customer", key: "customer", render: (x) => x.customer_deleted ? x.customer : x.customer_id ? h("a", { href: `#/customers?id=${x.customer_id}` }, x.customer) : stirMuted("—") },
         { label: "SIP account", key: "sip_account" },
       ], c.rows, { card: true, toolbar: { filters: dates, onRefresh: search }, footNote: "Matches the reported number as caller ID or called number, up to 92 days.",
         emptyTitle: "No call on this switch matches.", emptyText: "If the number and dates are right, the call did not cross this switch.",
@@ -864,19 +914,19 @@ async function abuseDetail(root, id) {
 // ------------------------------------------------------------------ deletion requests
 async function pageDeletionRequests(root) {
   const editable = can("system", "edit");
-  const ST = { pending: ["pending", "Pending"], approved: ["ok", "Approved — anonymised"], rejected: ["bad", "Rejected"], cancelled: ["", "Cancelled by customer"] };
-  stirHead("Account deletion requests", "Customers ask from the portal. Approving anonymises the account: name, email, phone and sign-in are wiped, lines stop and numbers return to stock. Call records, invoices and payments stay for the books.", null, null);
+  const ST = { pending: ["pending", "Pending"], approved: ["ok", "Approved — deleted"], rejected: ["bad", "Rejected"], cancelled: ["", "Cancelled by customer"] };
+  stirHead("Account deletion requests", "Customers ask from the portal. Approving deletes the account and erases the personal data: contact details, sign-ins, SIP accounts, notes, tickets, KYC documents and the texts of campaigns, AI calls and SMS go, and numbers return to stock. Call records, invoices and payments stay for the books as “Customer #number”.", null, null);
   const approve = (r, load) => {
     const f = form([{ name: "note", label: "Note (optional)", type: "textarea", help: "Kept with the request; the customer can no longer sign in to read it." }]);
     const close = drawer(`Approve request from ${r.customer}`, h("div", { class: "grid" },
       (r.blockers || []).length ? h("div", { class: "note warn" }, h("b", {}, "Settle these first: "), r.blockers.join(" · ")) : h("div", { class: "note" }, "Nothing blocks closing this account."), f.el),
     [h("button", { class: "btn danger", type: "button", onclick: busy(async () => {
       const v = f.read();
-      if (!await confirmBox(`Anonymise ${r.customer}?`, "This cannot be undone.", "Approve and anonymise", true, { phrase: "DELETE", impact: [
-        "Name, email, phone, address and portal sign-in are wiped.", `${fmtInt(r.sip_accounts)} SIP account(s) are disabled.`, `${fmtInt(r.numbers)} number(s) go back to stock.`,
+      if (!await confirmBox(`Delete ${r.customer} and erase their data?`, "This cannot be undone.", "Approve and delete", true, { phrase: "DELETE", impact: [
+        "Name, email, phone, address, sign-ins, notes, tickets and KYC documents are erased.", "Texts, names and numbers in campaigns, AI agents, AI calls and SMS are erased.", `${fmtInt(r.sip_accounts)} SIP account(s) are deleted.`, `${fmtInt(r.numbers)} number(s) go back to stock.`,
         Number(r.balance) > 0 ? `The balance of ${fmtMoney(r.balance)} is not refunded by this.` : "Call records, invoices and payments stay for the books."] })) return;
-      await run(() => api("POST", `deletion-requests/${r.id}/approve`, v), "Account anonymised."); close(); load();
-    }) }, "Approve and anonymise")], { sub: "Anonymising is permanent." });
+      await run(() => api("POST", `deletion-requests/${r.id}/approve`, v), "Account deleted and data erased."); close(); lookups(true); load();
+    }) }, "Approve and delete")], { sub: "This is permanent." });
   };
   const reject = (r, load) => {
     const f = form([{ name: "note", label: "Reason shown to the customer", type: "textarea", required: true, help: "For example: settle the balance first." }]);
@@ -889,9 +939,9 @@ async function pageDeletionRequests(root) {
     path: "deletion-requests", screen: "system", searchHint: "Customer, email or reason", columnsKey: "deletion-requests", facetsLabel: "Status",
     facets: [["Pending", "pending"], ["Approved", "approved"], ["Rejected", "rejected"], ["Cancelled", "cancelled"]].map(([label, status]) => ({ label, params: { status } })),
     kpis: (res) => { const c = res.counts || {}; return [{ label: "Pending", value: fmtInt(c.pending || 0), tone: c.pending ? "crit" : "", caption: "waiting for a decision" },
-      { label: "Approved", value: fmtInt(c.approved || 0), caption: "anonymised" }, { label: "Rejected", value: fmtInt(c.rejected || 0) }, { label: "Cancelled", value: fmtInt(c.cancelled || 0), caption: "by the customer" }]; },
+      { label: "Approved", value: fmtInt(c.approved || 0), caption: "deleted and erased" }, { label: "Rejected", value: fmtInt(c.rejected || 0) }, { label: "Cancelled", value: fmtInt(c.cancelled || 0), caption: "by the customer" }]; },
     columns: [
-      { label: "Customer", key: "customer", render: (r) => h("div", {}, h("b", {}, r.customer), h("small", { class: "muted st-block" }, r.email, r.account_enabled ? "" : " · account disabled")) },
+      { label: "Customer", key: "customer", render: (r) => h("div", {}, h("b", {}, r.customer), h("small", { class: "muted st-block" }, r.email, r.customer_deleted || r.account_enabled ? "" : " · account disabled")) },
       { label: "Asked", key: "created_at", render: (r) => fmtTime(r.created_at) },
       { label: "Where from", key: "source", render: (r) => r.source_detail || r.source },
       { label: "Reason", key: "reason", cls: "wrap", render: (r) => r.reason || stirMuted("none given") },
@@ -900,11 +950,11 @@ async function pageDeletionRequests(root) {
       { label: "Status", key: "status", cls: "wrap", render: (r) => h("div", {}, statusBadge(...(ST[r.status] || ["", r.status])),
         r.decided_by ? h("small", { class: "muted st-block" }, `${r.decided_by} · ${fmtTime(r.decided_at)}`) : null, r.decision_note ? h("small", { class: "muted st-block" }, `“${r.decision_note}”`) : null) },
     ],
-    onRow: (r) => { location.hash = `#/customers?id=${r.customer_id}`; },
-    actions: (r, load) => [{ label: "Open account", icon: "l-external", run: () => { location.hash = `#/customers?id=${r.customer_id}`; } },
-      editable && r.status === "pending" ? { label: "Approve", icon: "l-trash", tone: "crit", run: () => approve(r, load) } : null,
+    onRow: (r) => { if (!r.customer_deleted) location.hash = `#/customers?id=${r.customer_id}`; },
+    actions: (r, load) => [r.customer_deleted ? null : { label: "Open account", icon: "l-external", run: () => { location.hash = `#/customers?id=${r.customer_id}`; } },
+      editable && can("customers", "edit") && r.status === "pending" ? { label: "Approve", icon: "l-trash", tone: "crit", run: () => approve(r, load) } : null,
       editable && r.status === "pending" ? { label: "Reject", icon: "l-edit", run: () => reject(r, load) } : null],
     emptyTitle: "Nobody has asked", emptyText: "Customers ask from the portal under Account → Delete account.",
-    footNote: "Approving anonymises the account; call records, invoices and payments stay.",
+    footNote: "Approving deletes the account and erases the personal data; call records, invoices and payments stay.",
   });
 }

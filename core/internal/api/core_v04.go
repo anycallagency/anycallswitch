@@ -154,7 +154,7 @@ func (a *API) dashMore(ctx context.Context, r *http.Request, out map[string]any,
 	out["hourly"] = hours
 
 	calls := []map[string]any{}
-	if rows, err := a.DB.QueryContext(ctx, `SELECT d.id, d.started_at, d.direction, COALESCE(c.name,''), d.src, d.dst, d.disposition, d.billsec, d.charge
+	if rows, err := a.DB.QueryContext(ctx, `SELECT d.id, d.started_at, d.direction, `+custNameSQL("c", "d.customer_id")+`, d.src, d.dst, d.disposition, d.billsec, d.charge
 		FROM cdrs d LEFT JOIN customers c ON c.id=d.customer_id WHERE 1=1`+sw2(sw)+` ORDER BY d.id DESC LIMIT 8`, sa...); err == nil {
 		for rows.Next() {
 			var id, bill int64
@@ -169,8 +169,9 @@ func (a *API) dashMore(ctx context.Context, r *http.Request, out map[string]any,
 	out["recent_calls"] = calls
 
 	moneyRows := []map[string]any{}
-	if rows, err := a.DB.QueryContext(ctx, `SELECT l.id, l.created_at, c.name, l.kind, l.amount, l.balance_after
-		FROM ledger l JOIN customers c ON c.id=l.customer_id WHERE l.kind <> 'charge'`+cs+` ORDER BY l.id DESC LIMIT 6`, ca...); err == nil {
+	ls, la := custScope(r, "l.customer_id")
+	if rows, err := a.DB.QueryContext(ctx, `SELECT l.id, l.created_at, `+custNameSQL("c", "l.customer_id")+`, l.kind, l.amount, l.balance_after
+		FROM ledger l LEFT JOIN customers c ON c.id=l.customer_id WHERE l.kind <> 'charge'`+ls+` ORDER BY l.id DESC LIMIT 6`, la...); err == nil {
 		for rows.Next() {
 			var id int64
 			var at time.Time

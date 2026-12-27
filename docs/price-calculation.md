@@ -144,7 +144,11 @@ When a call is cut for this reason, its record says "Answered; cut at the money/
 
 ## Money held for live calls
 
-A customer can have many calls at once. So that they cannot all spend the same money, the switch holds the cost of the longest possible call for each live call. The hold ends with the call, and only the real price is charged.
+A customer can have many calls at once. So that they cannot all spend the same money, the switch holds the cost of the longest possible call for each live call. The hold ends with the call, and only the real price is charged. Holds also survive a restart of the switch.
+
+Campaign calls to an AI agent hold money for their AI minutes too, until those are charged. See [AI calling](ai-calling.md).
+
+Money that is held cannot be spent on numbers, eSIMs, texts or plan fees. A monthly fee that finds only held money waits until the calls are charged; the number or plan stays active meanwhile.
 
 Example 1, a small balance. Balance 10.00, rate 0.10 per minute, longest call 7200 seconds.
 
@@ -176,6 +180,12 @@ These are two calls, and the customer pays for both: the incoming call at the nu
 Example: incoming 0.01 and outgoing 0.02 at 60/60. A talk of 95 seconds costs 0.015834 for the incoming part and 0.04 for the outgoing part, together 0.055834.
 
 Surcharges and jurisdiction prices do not apply to forwarded calls.
+
+### Incoming calls to an IVR
+
+An [IVR](ivr.md) answers the call itself. The incoming price runs from that moment until the caller is gone, also during messages, in a queue and in voicemail. A forward to a phone number adds an outgoing call, for its talk time only.
+
+Example with the same prices: 155 seconds in the IVR, 95 of them talk with the forwarded number. The incoming part costs 0.025834 and the forward 0.04, together 0.065834.
 
 ## Protection from loss-making calls
 

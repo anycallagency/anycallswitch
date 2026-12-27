@@ -81,6 +81,7 @@ Then sign in as described in the [Install guide](install.md) and choose a new pa
 | A menu item is missing | Your role does not include it. Some pages are also hidden when your role hides prices |
 | Your role cannot open this. | Ask an admin to change your role |
 | Your role can view this but not change it. | The same |
+| Hidden for your role | You may look at this page but not change it, so passwords, keys and codes are not shown. Ask an admin if you need them |
 | This API key cannot be used from your address. | The key has a list of allowed addresses |
 
 Admins change roles on **System > Access control**. See [Security](security.md).

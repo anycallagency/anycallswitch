@@ -166,7 +166,9 @@ The list does nothing while **Number rules** is **Off**. With **Allow only numbe
 
 ### Open the portal as the customer
 
-Click **Log in as customer** at the top of the customer page. The portal opens in a new tab, signed in as this customer, for one hour. The button shows only when the portal is on and the customer is active. The sign-in is written to the audit log, and the customer sees it on their **Security** page with your staff username.
+Click **Log in as customer** at the top of the customer page. The portal opens in a new tab, signed in as this customer, for one hour. It is also in the row menu of the customer list. It works when the customer has no portal sign-in of their own; the customer must be active. The sign-in is written to the audit log, and the customer sees it on their **Security** page with your staff username.
+
+Staff whose role may not change **SIP Users** do not see SIP passwords in the portal they opened this way, and cannot add, change or delete SIP accounts or use the web dialer there.
 
 ## Suspend a customer
 
@@ -176,23 +178,43 @@ What happens:
 
 - All lines stop at once. New calls in both directions are refused.
 - Calls already in progress are not cut.
-- The portal and the apps stop working for this customer. The message on the screen says that portal sign-in still works, but it does not.
+- The portal and the apps stop working for this customer.
 - Balance, prices, lines and records stay.
 
 Click **Enable** to undo it.
 
 ## Delete a customer
 
-Deleting cannot be undone. It removes at once:
+Deleting cannot be undone.
 
-- the SIP accounts and the portal login
-- the customer's balance, payments, invoices and money history
-- their support tickets, your notes, prices for this customer, caller IDs and number rules
-- their eSIM orders and identity documents
+| Goes at once | Stays |
+|---|---|
+| SIP accounts, portal and app sign-in | Call records and recordings |
+| IVRs with their recordings, and voicemail messages | |
+| Contacts, notes, tickets and identity documents | Money history, payments, receipts and invoices |
+| Special prices, caller IDs and number rules | Sales of numbers, eSIMs, texts and AI plans |
+| The rest of the balance | Bonuses, promo codes and used vouchers |
 
-Call records stay. Phone numbers the customer held stay on your switch, without an owner.
+Phone numbers the customer held go back to your stock. Running AI plans, campaigns and waiting texts stop.
 
-**The message on the screen says that the money history stays. It does not: it is deleted with the customer.** If you need the invoices or payments later, export them first on **Billing > Transactions**, or suspend the customer instead of deleting. Suspending is the safer choice.
+What stays keeps the customer's name with the note "(deleted)", in **Payments**, **Transactions**, **Reports**, **CDR** and exports. Totals in reports do not change. Invoices can still be printed with the customer's name, address, email and VAT number. (For customers deleted before this was added, only the name and company were kept.)
+
+The content of campaigns, AI agents, AI calls and texts stays too, until you use **Erase name**.
+
+Things to know:
+
+- A balance is not paid back. Look at it before you delete.
+- A payment that was still waiting can only be rejected. Refills and refunds are refused, because there is no balance any more.
+- AI calls that were not billed yet when you deleted the customer are not charged.
+- If the customer pays by card after you deleted the account, nothing is credited. The switch writes a note on the payment and an entry in **System > System Events**. Pay the money back at the payment provider.
+- A customer ID is never given to a new customer.
+- Delete recordings by hand on **System > Recordings** if you must.
+
+The button **Deleted** on the customers page lists deleted customers, with who deleted them and when. **Erase name** there replaces the name with the customer number and erases the billing details and the names, numbers and texts in campaigns, AI calls and SMS. Use it when somebody asks you to erase their data. It erases the same as an approved request: [Deletion requests](security.md#deletion-requests) has the list.
+
+Customers that were deleted with an older version of the switch are gone together with their money history. Only a backup still holds it.
+
+If you are not sure, suspend the customer instead.
 
 ## Staff who see only their own customers
 

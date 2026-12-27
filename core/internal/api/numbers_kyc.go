@@ -227,7 +227,7 @@ func (a *API) portalKYCSubmit(w http.ResponseWriter, r *http.Request) {
 		VALUES (?, 'submitted', ?, ?, ?, ?, UTC_TIMESTAMP())
 		ON DUPLICATE KEY UPDATE status='submitted', use_case=VALUES(use_case), business_name=VALUES(business_name), business_details=VALUES(business_details),
 			contact=VALUES(contact), decision_note='', reviewed_by='', reviewed_at=NULL, submitted_at=UTC_TIMESTAMP()`,
-		cid, in.UseCase, numTrim(strings.TrimSpace(in.BusinessName), 160), in.BusinessDetails, numTrim(strings.TrimSpace(in.Contact), 160)); err != nil {
+		cid, in.UseCase, trimTo(strings.TrimSpace(in.BusinessName), 160), in.BusinessDetails, trimTo(strings.TrimSpace(in.Contact), 160)); err != nil {
 		serverError(w, err)
 		return
 	}
@@ -303,7 +303,7 @@ func (a *API) kycDecide(w http.ResponseWriter, r *http.Request) {
 		by = u.Username
 	}
 	res, err := a.DB.ExecContext(r.Context(), `UPDATE kyc_submissions SET status=?, decision_note=?, reviewed_by=?, reviewed_at=UTC_TIMESTAMP() WHERE customer_id=?`,
-		status, numTrim(in.Note, 500), by, cid)
+		status, trimTo(in.Note, 500), by, cid)
 	if err != nil {
 		serverError(w, err)
 		return

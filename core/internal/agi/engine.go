@@ -21,7 +21,9 @@ import (
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/pjsip"
 	"anycall-switch/internal/rating"
+	"anycall-switch/internal/stir"
 	"anycall-switch/internal/store"
+	"anycall-switch/internal/text"
 )
 
 // Q.850 causes we answer with. Asterisk maps them to SIP codes.
@@ -46,6 +48,23 @@ type LiveCall struct {
 	SellRate   string    `json:"sell_rate"`
 	MaxSeconds int       `json:"max_seconds"`
 	StartedAt  time.Time `json:"started_at"`
+
+	// bookkeeping (opencalls.go), guarded by Engine.mu
+	uid                   string      // Asterisk's unique id of the caller's channel
+	hold                  money.Micro // money held while the call runs
+	line                  int64       // SIP account whose limit it counts against
+	onNet                 bool        // between the customer's own lines: outside the customer's limit
+	rec                   callRecord  // as saved before the last Dial
+	fwd                   *callRecord
+	try                   attempt
+	ivr                   *ivrCall // set once an IVR answered the call (ivrcall.go)
+	saved, closed, orphan bool
+	answered, seen        time.Time    // when the called side picked up; the last proof the call was up
+	noted                 bool         // answered is in the database
+	final                 []callRecord // the finished records, still to be written
+	fails                 int          // how often the database refused them
+	retry                 time.Time    // not before this
+	off                   bool         // its channels are free again and it left Live Calls
 }
 
 type Engine struct {
@@ -53,6 +72,7 @@ type Engine struct {
 
 	mu        sync.Mutex
 	live      map[string]*LiveCall
+	byUID     map[string]*LiveCall  // by Asterisk's unique id: the same calls, and ended ones whose record is not written yet
 	reserved  map[int64]money.Micro // money held by calls in progress, per customer
 	custCh    map[int64]int
 	sipCh     map[int64]int
@@ -62,12 +82,22 @@ type Engine struct {
 	cur       Sample
 	samples   []Sample
 	lastCall  time.Time
-	refused   atomic.Int64 // calls refused because the switch has no valid Any Call key
+	refused   atomic.Int64                // calls refused because the switch has no valid Any Call key
+	posted    map[int64][]posting         // charges of the last minute, per customer
+	ai        map[int64]aiHold            // money held for AI minutes (ai.go)
+	aiSum     map[int64]money.Micro       // the same per customer
+	aiMu      sync.Mutex                  // one AI leg starts at a time
+	queues    map[queueKey][]*queueCaller // callers waiting in IVR queues, in order (ivrqueue.go)
+	rings     map[string]ringing          // SIP accounts an IVR is ringing now, by the caller's unique id
+	verifier  *stir.Verifier              // checks the signature of incoming calls (hooks_stir.go)
 }
 
 func New(db *sql.DB) *Engine {
 	return &Engine{DB: db, live: map[string]*LiveCall{}, reserved: map[int64]money.Micro{},
-		custCh: map[int64]int{}, sipCh: map[int64]int{}, cps: map[int64][]time.Time{}}
+		custCh: map[int64]int{}, sipCh: map[int64]int{}, cps: map[int64][]time.Time{},
+		byUID: map[string]*LiveCall{}, posted: map[int64][]posting{}, ai: map[int64]aiHold{}, aiSum: map[int64]money.Micro{},
+		queues: map[queueKey][]*queueCaller{}, rings: map[string]ringing{},
+		verifier: &stir.Verifier{DB: db}}
 }
 
 // Live returns a copy of the calls in progress, newest first.
@@ -196,12 +226,15 @@ type callRecord struct {
 	sipCode, cause                                                           sql.NullInt64
 	sell, buy                                                                rating.Rate
 	tries                                                                    []attempt
+	did                                                                      sql.NullInt64
+	dir                                                                      string // "in"; "out" for the forward leg of a call to a number; "" for a call by a customer
 }
 
+// attempts counts the carriers tried. The other lines, such as a SIP account that was rung, have no carrier.
 func (r *callRecord) attempts() int {
 	n := 0
 	for _, a := range r.tries {
-		if a.dialStatus != "SKIPPED" && a.dialStatus != "ROUTED" {
+		if a.carrierID.Valid && a.dialStatus != "SKIPPED" {
 			n++
 		}
 	}
@@ -229,6 +262,7 @@ func (e *Engine) route(s *session) {
 	rec := callRecord{uniqueid: s.env["agi_uniqueid"], src: s.env["agi_callerid"], started: started}
 	rec.dst = rating.Normalize(s.env["agi_extension"])
 
+	var live *LiveCall // set once the call holds money and a channel
 	finish := func(disposition string, cause int, reason string) {
 		rec.disposition = disposition
 		if reason != "" {
@@ -236,7 +270,11 @@ func (e *Engine) route(s *session) {
 		}
 		rec.ended = time.Now().UTC()
 		rec.duration = int(rec.ended.Sub(rec.started).Seconds())
-		e.writeCDR(rec)
+		if live != nil {
+			e.end(s, live, rec)
+		} else {
+			e.writeCDR(rec)
+		}
 		if cause > 0 && !s.hungUp {
 			s.hangup(cause)
 		}
@@ -315,18 +353,9 @@ func (e *Engine) route(s *session) {
 		return
 	}
 
-	if acc.restriction != "off" {
-		var rule string
-		e.DB.QueryRowContext(ctx, `SELECT prefix FROM number_rules WHERE customer_id=? AND ? LIKE CONCAT(prefix,'%')
-			ORDER BY LENGTH(prefix) DESC LIMIT 1`, acc.custID, rec.dst).Scan(&rule)
-		if acc.restriction == "block_listed" && rule != "" {
-			finish("BLOCKED", causeRejected, "Number blocked by the customer's rule "+rule+".")
-			return
-		}
-		if acc.restriction == "only_listed" && rule == "" {
-			finish("BLOCKED", causeRejected, "Number is not on the customer's allowed list.")
-			return
-		}
+	if why := e.numberRule(ctx, acc.custID, acc.restriction, rec.dst); why != "" {
+		finish("BLOCKED", causeRejected, why)
+		return
 	}
 
 	// a plan tech prefix in front of the number picks that plan for this call
@@ -350,23 +379,13 @@ func (e *Engine) route(s *session) {
 		finish("BLOCKED", causeRejected, why)
 		return
 	}
-	// the plan's jurisdiction rules: allow or block a North American state / province (plan page → Jurisdiction)
-	if rec.planID.Valid {
-		if g, err := lerg.GeoCheck(ctx, e.DB, rec.planID.Int64, rec.dst); err != nil {
-			log.Printf("calls: jurisdiction check for %s skipped: %v", rec.dst, err)
-		} else if g.Blocked {
-			finish("BLOCKED", causeRejected, "Jurisdiction: "+g.Why+".")
-			return
-		}
+	if why := e.jurisdiction(ctx, rec.planID, rec.dst); why != "" {
+		finish("BLOCKED", causeRejected, why)
+		return
 	}
 
 	// price: the customer's own price first, then the plan
-	sell, ok, err := lookupRate(ctx, e.DB, `SELECT prefix, description, rate, connect_fee, increment, min_seconds, 0, NULL
-		FROM customer_rates WHERE customer_id=? AND prefix IN `, acc.custID, rec.dst)
-	if (err != nil || !ok) && rec.planID.Valid {
-		sell, ok, err = lookupRate(ctx, e.DB, `SELECT prefix, description, rate, connect_fee, increment, min_seconds, free_seconds, route_group_id
-			FROM rates WHERE status='active' AND plan_id=? AND prefix IN `, rec.planID.Int64, rec.dst)
-	}
+	sell, ok, err := e.sellRate(ctx, e.DB, acc.custID, rec.planID, rec.dst)
 	if err != nil || !ok {
 		why := "The customer has no rate plan."
 		if rec.planID.Valid {
@@ -376,11 +395,36 @@ func (e *Engine) route(s *session) {
 		return
 	}
 	// LERG jurisdiction and surcharges may change the price: hooks_rating.go
-	sell = e.adjustSell(ctx, planAcc, rec.src, rec.dst, sell)
+	sell = e.adjustSell(ctx, e.DB, planAcc, rec.src, rec.dst, sell)
 	rec.sell, rec.prefix = sell.Rate, sell.Prefix
 	rec.destination = sell.Description
 	if rec.destination == "" {
 		rec.destination = destinationName(ctx, e.DB, rec.dst)
+	}
+
+	// caller ID: the SIP account's own, else what the phone sent; checked against the customer's list. Worked out
+	// before routing, so caller-ID routes match what really goes out, and before money is held: it can refuse the call
+	cli := acc.callerID
+	if cli == "" {
+		cli = rec.src
+	}
+	if allowed := e.callerIDs(ctx, acc.custID); len(allowed) > 0 && !contains(allowed, cli) {
+		cli = allowed[0]
+	}
+	// caller-ID pools may replace it: hooks_callerid.go
+	cli = e.pickCallerID(ctx, acc, rec.dst, cli)
+	// the plan may want one that is registered at level A or B: hooks_stir.go
+	if why, err := e.attestRule(ctx, rec.planID, acc.custID, cli); err != nil || why != "" {
+		if cli != "" {
+			rec.src = cli
+		}
+		if err != nil {
+			log.Printf("agi: attestation of caller ID %q: %v", cli, err)
+			finish("FAILED", causeCongestion, "Database error while checking the attestation of the caller ID.")
+			return
+		}
+		finish("BLOCKED", causeRejected, why)
+		return
 	}
 
 	// money, channel and calls-per-second limits, held under one lock so parallel calls cannot overspend
@@ -388,10 +432,15 @@ func (e *Engine) route(s *session) {
 	if acc.billing == "postpaid" {
 		available += acc.credit
 	}
+	own := available
 	// a reseller's own balance can cap its customers' calls: hooks_cdr.go
 	available = e.capAvailable(ctx, acc, available)
+	if v := s.dialVar("${ACS_MAX_SECS}"); v != "" { // a campaign leg to an AI agent never needs longer than this
+		capSecs = min(capSecs, max(atoiDef(v, capSecs), 60))
+	}
 	e.mu.Lock()
-	available -= e.reserved[acc.custID]
+	// money held for AI minutes is the customer's own, never the reseller's
+	available = min(available, own-e.aiHeld(acc.custID)) - e.reserved[acc.custID] - e.postedSince(acc.custID, started)
 	if acc.custMax > 0 && e.custCh[acc.custID] >= acc.custMax {
 		e.mu.Unlock()
 		finish("CONGESTION", causeCongestion, fmt.Sprintf("Customer limit of %s at once reached.", plural(acc.custMax, "call")))
@@ -423,39 +472,14 @@ func (e *Engine) route(s *session) {
 		finish("NO CREDIT", causeRejected, "Not enough money for the first billed block. Available: $"+available.String()+".")
 		return
 	}
-	hold := rating.Charge(sell.Rate, maxSecs)
-	e.reserved[acc.custID] += hold
-	e.custCh[acc.custID]++
-	e.sipCh[acc.sipID]++
-	e.seq++
+	live = &LiveCall{Channel: s.env["agi_channel"], CustomerID: acc.custID, Customer: acc.custName,
+		SIPAccount: acc.sipUser, Src: rec.src, Dst: rec.dst, SellRate: sell.RatePerMin.String(), MaxSeconds: maxSecs, StartedAt: started,
+		uid: rec.uniqueid, hold: rating.Charge(sell.Rate, maxSecs), line: acc.sipID, rec: rec}
+	e.begin(live)
 	e.noteStart()
-	callID := strconv.FormatInt(e.seq, 10)
-	live := &LiveCall{ID: callID, Channel: s.env["agi_channel"], CustomerID: acc.custID, Customer: acc.custName,
-		SIPAccount: acc.sipUser, Src: rec.src, Dst: rec.dst, SellRate: sell.RatePerMin.String(), MaxSeconds: maxSecs, StartedAt: started}
-	e.live[callID] = live
 	e.mu.Unlock()
-	defer func() {
-		e.mu.Lock()
-		e.reserved[acc.custID] -= hold
-		if e.reserved[acc.custID] <= 0 {
-			delete(e.reserved, acc.custID)
-		}
-		e.custCh[acc.custID]--
-		e.sipCh[acc.sipID]--
-		delete(e.live, callID)
-		e.mu.Unlock()
-	}()
+	defer e.leave(live)
 
-	// caller ID (worked out before routing, so caller-ID routes match what really goes out): the SIP account's own, else what the phone sent; checked against the customer's list
-	cli := acc.callerID
-	if cli == "" {
-		cli = rec.src
-	}
-	if allowed := e.callerIDs(ctx, acc.custID); len(allowed) > 0 && !contains(allowed, cli) {
-		cli = allowed[0]
-	}
-	// caller-ID pools may replace it: hooks_callerid.go
-	cli = e.pickCallerID(ctx, acc, rec.dst, cli)
 	// the CDR shows the caller ID the call went out with (before per-trunk strip/prefix), as the
 	// customer and the carrier see it, not whatever the phone put in its From header
 	if cli != "" {
@@ -536,9 +560,10 @@ func (e *Engine) route(s *session) {
 		e.beforeDial(ctx, s, planAcc, c.id, out, rec.dst)
 		// b(): pre-dial handler on the carrier leg adds the signed STIR/SHAKEN Identity header (if beforeDial set one)
 		dial := "PJSIP/" + c.techPrefix + num + "@" + pjsip.CarrierID(c.id) + ",60,S(" + strconv.Itoa(maxSecs) + ")b(anycall-stir^s^1)"
-		s.exec(time.Duration(maxSecs+120)*time.Second, "Dial", dial)
-
-		status = s.get("${DIALSTATUS}")
+		var lost bool
+		if status, lost = e.dial(s, live, &rec, nil, at, maxSecs, dial); lost {
+			return
+		}
 		rec.billsec = atoiDef(s.get("${ANSWEREDTIME}"), 0)
 		rec.cause = nullInt(s.get("${HANGUPCAUSE}"))
 		rec.sipCode = sql.NullInt64{}
@@ -552,17 +577,7 @@ func (e *Engine) route(s *session) {
 		stop := true
 		switch {
 		case status == "ANSWER":
-			src := s.get("${CHANNEL(hangupsource)}")
-			switch {
-			case s.get("${ACS_HANGUP_BY}") == "operator":
-				rec.hangupSide, at.note = "system", "Answered; hung up by an operator from Live Calls."
-			case rec.billsec >= maxSecs-1:
-				rec.hangupSide, at.note = "system", "Answered; cut at the money/time limit."
-			case strings.Contains(src, "carrier-"):
-				rec.hangupSide, at.note = "callee", "Answered; the called side hung up."
-			default:
-				rec.hangupSide, at.note = "caller", "Answered; the caller hung up."
-			}
+			rec.hangupSide, at.note = answeredBy(s.get("${CHANNEL(hangupsource)}"), s.get("${ACS_HANGUP_BY}"), rec.billsec, maxSecs)
 		case status == "CANCEL" || s.hungUp:
 			rec.hangupSide, at.note = "caller", "The caller hung up before an answer."
 		case status == "BUSY" || status == "NOANSWER":
@@ -583,15 +598,15 @@ func (e *Engine) route(s *session) {
 				}
 			}
 		}
+		if s.lost != nil { // the answers above are not complete
+			return
+		}
 		rec.tries = append(rec.tries, at)
 		if stop {
 			break
 		}
 	}
-	disp := map[string]string{"ANSWER": "ANSWERED", "BUSY": "BUSY", "NOANSWER": "NO ANSWER", "CANCEL": "CANCEL", "CONGESTION": "CONGESTION"}[status]
-	if disp == "" {
-		disp = "FAILED"
-	}
+	disp := dispositionOf(status)
 	if disp != "ANSWERED" {
 		rec.billsec = 0
 	}
@@ -602,6 +617,63 @@ func (e *Engine) route(s *session) {
 		reason = "No carrier completed the call."
 	}
 	finish(disp, cause, reason)
+}
+
+// numberRule says why the customer's own number rules refuse a number, "" when they do not.
+func (e *Engine) numberRule(ctx context.Context, custID int64, restriction, dst string) string {
+	if restriction == "off" {
+		return ""
+	}
+	var rule string
+	e.DB.QueryRowContext(ctx, `SELECT prefix FROM number_rules WHERE customer_id=? AND ? LIKE CONCAT(prefix,'%')
+		ORDER BY LENGTH(prefix) DESC LIMIT 1`, custID, dst).Scan(&rule)
+	if restriction == "block_listed" && rule != "" {
+		return "Number blocked by the customer's rule " + rule + "."
+	}
+	if restriction == "only_listed" && rule == "" {
+		return "Number is not on the customer's allowed list."
+	}
+	return ""
+}
+
+// jurisdiction says why the plan's rules for North American states and provinces refuse a number
+// (plan page → Jurisdiction), "" when they do not.
+func (e *Engine) jurisdiction(ctx context.Context, planID sql.NullInt64, dst string) string {
+	if !planID.Valid {
+		return ""
+	}
+	g, err := lerg.GeoCheck(ctx, e.DB, planID.Int64, dst)
+	if err != nil {
+		log.Printf("calls: jurisdiction check for %s skipped: %v", dst, err)
+	} else if g.Blocked {
+		return "Jurisdiction: " + g.Why + "."
+	}
+	return ""
+}
+
+// answeredBy says who ended an answered call, and the note for its try.
+func answeredBy(hangupSource, byOperator string, secs, maxSecs int) (side, note string) {
+	switch {
+	case byOperator == "operator":
+		return "system", "Answered; hung up by an operator from Live Calls."
+	case secs >= maxSecs-1:
+		return "system", "Answered; cut at the money/time limit."
+	case strings.Contains(hangupSource, "carrier-"):
+		return "callee", "Answered; the called side hung up."
+	}
+	return "caller", "Answered; the caller hung up."
+}
+
+func dispositionOf(status string) string {
+	switch status {
+	case "ANSWER":
+		return "ANSWERED"
+	case "NOANSWER":
+		return "NO ANSWER"
+	case "BUSY", "CANCEL", "CONGESTION":
+		return status
+	}
+	return "FAILED"
 }
 
 // onNetTarget returns the SIP username when the number is one of the customer's own accounts.
@@ -626,24 +698,19 @@ func (e *Engine) onNet(s *session, rec *callRecord, acc account, target string, 
 		s.hangup(causeCongestion)
 		return
 	}
-	e.sipCh[acc.sipID]++
-	e.seq++
+	rec.dst, rec.disposition = target, "ON-NET"
+	live := &LiveCall{Channel: s.env["agi_channel"], CustomerID: acc.custID, Customer: acc.custName,
+		SIPAccount: acc.sipUser, Src: rec.src, Dst: target, Carrier: "on-net", SellRate: "0", MaxSeconds: capSecs, StartedAt: rec.started,
+		uid: rec.uniqueid, line: acc.sipID, onNet: true, rec: *rec}
+	e.begin(live)
 	e.noteStart()
-	callID := strconv.FormatInt(e.seq, 10)
-	e.live[callID] = &LiveCall{ID: callID, Channel: s.env["agi_channel"], CustomerID: acc.custID, Customer: acc.custName,
-		SIPAccount: acc.sipUser, Src: rec.src, Dst: target, Carrier: "on-net", SellRate: "0", MaxSeconds: capSecs, StartedAt: rec.started}
 	e.mu.Unlock()
-	defer func() {
-		e.mu.Lock()
-		e.sipCh[acc.sipID]--
-		delete(e.live, callID)
-		e.mu.Unlock()
-	}()
-	rec.dst = target
-	s.exec(time.Duration(capSecs+120)*time.Second, "Dial", "PJSIP/"+target+",60,S("+strconv.Itoa(capSecs)+")")
-	status := s.get("${DIALSTATUS}")
+	defer e.leave(live)
+	status, lost := e.dial(s, live, rec, nil, attempt{seq: 1, started: rec.started}, capSecs, "PJSIP/"+target+",60,S("+strconv.Itoa(capSecs)+")")
 	rec.billsec = atoiDef(s.get("${ANSWEREDTIME}"), 0)
-	rec.disposition = "ON-NET"
+	if lost || s.lost != nil {
+		return
+	}
 	if status != "ANSWER" {
 		rec.billsec = 0
 	}
@@ -651,7 +718,7 @@ func (e *Engine) onNet(s *session, rec *callRecord, acc account, target string, 
 	rec.ended = time.Now().UTC()
 	rec.duration = int(rec.ended.Sub(rec.started).Seconds())
 	rec.sell = rating.Rate{}
-	e.writeCDR(*rec)
+	e.end(s, live, *rec)
 }
 
 func (e *Engine) callerIDs(ctx context.Context, custID int64) []string {
@@ -669,12 +736,17 @@ func (e *Engine) callerIDs(ctx context.Context, custID int64) []string {
 	return out
 }
 
+// carrierBusy counts the calls at once on a carrier, in both directions. A forwarded call can be there
+// twice: it came in over one carrier and goes out over the same or another one.
 func (e *Engine) carrierBusy(id int64) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	n := 0
 	for _, c := range e.live {
 		if c.CarrierID == id {
+			n++
+		}
+		if c.fwd != nil && c.fwd.carrierID.Int64 == id {
 			n++
 		}
 	}
@@ -712,9 +784,20 @@ type pricedRate struct {
 	group sql.NullInt64
 }
 
+// sellRate is a customer's price for a number: the customer's own, else the plan's.
+func (e *Engine) sellRate(ctx context.Context, db store.Querier, custID int64, planID sql.NullInt64, dst string) (pricedRate, bool, error) {
+	sell, ok, err := lookupRate(ctx, db, `SELECT prefix, description, rate, connect_fee, increment, min_seconds, 0, NULL
+		FROM customer_rates WHERE customer_id=? AND prefix IN `, custID, dst)
+	if (err != nil || !ok) && planID.Valid {
+		sell, ok, err = lookupRate(ctx, db, `SELECT prefix, description, rate, connect_fee, increment, min_seconds, free_seconds, route_group_id
+			FROM rates WHERE status='active' AND plan_id=? AND prefix IN `, planID.Int64, dst)
+	}
+	return sell, ok, err
+}
+
 // lookupRate finds the longest matching prefix. The query selects
 // prefix, description, rate, connect_fee, increment, min_seconds, free_seconds, route_group_id.
-func lookupRate(ctx context.Context, db *sql.DB, base string, owner int64, dst string) (pricedRate, bool, error) {
+func lookupRate(ctx context.Context, db store.Querier, base string, owner int64, dst string) (pricedRate, bool, error) {
 	pre := rating.Prefixes(dst)
 	args := []any{owner}
 	ph := make([]string, len(pre))
@@ -832,15 +915,38 @@ func weightedOrder(in []carrierChoice) []carrierChoice {
 	return out
 }
 
-// writeCDR stores the call with its tries and takes the charge from the
-// customer (and the cost from the carrier balance) in one transaction.
+// writeCDR stores a call that was never dialled (refused, no price, no money).
 func (e *Engine) writeCDR(r callRecord) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	charge := rating.Charge(r.sell, r.billsec)
-	cost := rating.Charge(r.buy, r.billsec)
+	tx, err := e.DB.BeginTx(ctx, nil)
+	if err != nil {
+		log.Printf("cdr %s: %v", r.uniqueid, err)
+		return
+	}
+	defer tx.Rollback()
+	if _, err = e.cdrTx(ctx, tx, r); err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		log.Printf("cdr %s: %v", r.uniqueid, err)
+	}
+}
+
+// charge is what the customer pays for the call.
+func (r *callRecord) charge() money.Micro {
 	if r.disposition == "ON-NET" {
-		charge, cost = 0, 0
+		return 0
+	}
+	return rating.Charge(r.sell, r.billsec)
+}
+
+// cdrTx stores the call with its tries and takes the charge from the customer (and the cost from
+// the carrier balance) in the caller's transaction. It returns the charge.
+func (e *Engine) cdrTx(ctx context.Context, tx *sql.Tx, r callRecord) (money.Micro, error) {
+	charge, cost := r.charge(), rating.Charge(r.buy, r.billsec)
+	if r.disposition == "ON-NET" {
+		cost = 0
 	}
 	if r.ended.IsZero() {
 		r.ended = time.Now().UTC()
@@ -849,15 +955,14 @@ func (e *Engine) writeCDR(r callRecord) {
 	if r.billsec > 0 {
 		answered = sql.NullTime{Time: r.ended.Add(-time.Duration(r.billsec) * time.Second), Valid: true}
 	}
-	tx, err := e.DB.BeginTx(ctx, nil)
-	if err != nil {
-		log.Printf("cdr: %v", err)
-		return
+	dir := r.dir
+	if dir == "" {
+		dir = "out"
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO cdrs (uniqueid, started_at, answered_at, ended_at, customer_id, sip_account_id,
+	_, err := tx.ExecContext(ctx, `INSERT INTO cdrs (uniqueid, direction, did_id, started_at, answered_at, ended_at, customer_id, sip_account_id,
 		src, dst, carrier_id, prefix, destination, duration, billsec, disposition, sip_code, hangup_cause, hangup_side, attempts,
-		reason, rate_plan_id, sell_rate, buy_rate, charge, cost) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.uniqueid, r.started, answered, r.ended, r.custID, r.sipID, trim(r.src, 40), trim(r.dst, 40), r.carrierID, r.prefix,
+		reason, rate_plan_id, sell_rate, buy_rate, charge, cost) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.uniqueid, dir, r.did, r.started, answered, r.ended, r.custID, r.sipID, trim(r.src, 40), trim(r.dst, 40), r.carrierID, trim(r.prefix, 20),
 		trim(r.destination, 80), r.duration, r.billsec, r.disposition, r.sipCode, r.cause, r.hangupSide, r.attempts(),
 		trim(r.reason, 200), r.planID, r.sell.RatePerMin.String(), r.buy.RatePerMin.String(), charge.String(), cost.String())
 	for i := 0; err == nil && i < len(r.tries); i++ {
@@ -868,21 +973,17 @@ func (e *Engine) writeCDR(r callRecord) {
 	if err == nil && charge > 0 && r.custID.Valid {
 		_, err = tx.ExecContext(ctx, `UPDATE customers SET balance = balance - ? WHERE id=?`, charge.String(), r.custID.Int64)
 	}
-	if err == nil && cost > 0 && r.carrierID.Valid {
+	// an incoming call's cost is what the number's provider charges per minute: it is owed to the
+	// provider (Numbers > Provider), not taken from the carrier that delivered the call
+	if err == nil && cost > 0 && r.carrierID.Valid && dir == "out" {
 		_, err = tx.ExecContext(ctx, `UPDATE carriers SET balance = balance - ? WHERE id=?`, cost.String(), r.carrierID.Int64)
 	}
-	// extra money moves in the same transaction (reseller charge): hooks_cdr.go
-	if err == nil {
+	// extra money moves in the same transaction (reseller charge): hooks_cdr.go. A forward is paid like
+	// any call to a carrier; there is no reseller price for the minutes of an incoming call.
+	if err == nil && r.dir != "in" {
 		err = e.onCDRTx(ctx, tx, r, charge, cost)
 	}
-	if err != nil {
-		tx.Rollback()
-		log.Printf("cdr %s: %v", r.uniqueid, err)
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		log.Printf("cdr %s commit: %v", r.uniqueid, err)
-	}
+	return charge, err
 }
 
 func atoiDef(s string, def int) int {
@@ -927,12 +1028,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func trim(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
+func trim(s string, n int) string { return text.Cut(s, n) }
 
 // plural writes "1 call" / "3 calls" for messages people read.
 func plural(n int, word string) string {

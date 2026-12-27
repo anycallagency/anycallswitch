@@ -4,7 +4,7 @@ This page explains how to update the switch, what the updater does, and what to 
 
 ## Before you update
 
-- **Calls in progress are cut.** The updater restarts the switch and Asterisk. Those calls get no call record and are not charged. Choose a quiet hour.
+- **Calls in progress are cut.** The updater restarts the switch and Asterisk. The calls get their record and are charged for the time they lasted. Only the first update from a version that did not save calls in progress (see the changelog) still loses the records of calls in progress. Choose a quiet hour.
 - Read `CHANGELOG.md` in the downloaded folder to see what is new.
 - Open **System > Backup**, click **Back up now** and download the copy. See [Backup](backup.md).
 - If someone changed files in `/etc/asterisk` by hand, keep a copy of those changes. The updater replaces the files that come with the switch.

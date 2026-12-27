@@ -208,7 +208,7 @@ func (a *API) numbersOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// who paid monthly rental in range
-	payers, err := queryRows(ctx, a.DB, `SELECT o.customer_id AS holder_id, COALESCE(c.name,'') AS holder_name, COUNT(*) AS count, SUM(o.amount) AS amount
+	payers, err := queryRows(ctx, a.DB, `SELECT o.customer_id AS holder_id, `+custNameSQL("c", "o.customer_id")+` AS holder_name, COUNT(*) AS count, SUM(o.amount) AS amount
 		FROM did_orders o LEFT JOIN customers c ON c.id=o.customer_id
 		WHERE o.created_at>=? AND o.action IN ('buy','renew') AND o.amount>0`+strings.ReplaceAll(scope, "d.customer_id", "o.customer_id")+`
 		GROUP BY o.customer_id ORDER BY amount DESC LIMIT 20`, append([]any{fromS}, scopeArgs...)...)
@@ -332,7 +332,7 @@ func (a *API) numbersInventory(w http.ResponseWriter, r *http.Request) {
 	wsql := " WHERE " + strings.Join(where, " AND ") + sw
 	args = append(args, sa...)
 	from := ` FROM dids d LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN number_providers p ON p.id=d.provider_id
-		LEFT JOIN kyc_submissions k ON k.customer_id=d.customer_id`
+		LEFT JOIN kyc_submissions k ON k.customer_id=d.customer_id LEFT JOIN ivrs i ON i.id=d.ivr_id AND i.customer_id=d.customer_id`
 	var total int64
 	if err := a.DB.QueryRowContext(r.Context(), "SELECT COUNT(*)"+from+wsql, args...).Scan(&total); err != nil {
 		serverError(w, err)
@@ -342,7 +342,7 @@ func (a *API) numbersInventory(w http.ResponseWriter, r *http.Request) {
 	rows, err := queryRows(r.Context(), a.DB, `SELECT d.id, d.number, d.country, d.number_type, d.area_code, d.kyc_required, d.listed, d.status,
 			d.provider_id, COALESCE(p.name,'') AS provider_name, d.carrier_id, d.customer_id, COALESCE(c.name,'') AS customer_name,
 			d.setup_price, d.monthly_price, d.minute_price, d.setup_cost, d.monthly_cost, d.minute_cost,
-			d.dest_type, d.sip_account_id, d.forward_to, d.forward_ip, d.failover_to, d.next_bill_on, d.reserved_at, d.created_at, d.connect_price,
+			d.dest_type, d.sip_account_id, d.ivr_id, COALESCE(i.name,'') AS ivr, d.forward_to, d.forward_ip, d.failover_to, d.next_bill_on, d.reserved_at, d.created_at, d.connect_price,
 			d.sms_enabled, d.sip_allowed, d.outbound_allowed, d.callerid_allowed, d.outbound_blocked, d.dedicated_ip, d.dedicated_port,
 			IF(d.customer_id IS NULL, '', COALESCE(k.status,'none')) AS owner_kyc_status`+from+wsql+` ORDER BY d.number LIMIT ? OFFSET ?`,
 		append(args, limit, offset)...)
@@ -468,8 +468,8 @@ func (a *API) assignNumber(ctx context.Context, id, custID int64, by string) (st
 	// an Any Call number not yet bought there is bought now, from the Any Call account's balance
 	boughtAtAnycall := false
 	if acID.Valid && !acOwned {
-		set, _ := store.Settings(ctx, a.DB)
-		got, err := anycall.BuyNumber(ctx, a.DB, set, acID.Int64, fmt.Sprintf("%d-%d-%d", id, custID, time.Now().UnixNano()))
+		set, _ := store.Settings(ctx, tx)
+		got, err := anycall.BuyNumber(ctx, tx, set, acID.Int64, fmt.Sprintf("%d-%d-%d", id, custID, time.Now().UnixNano()))
 		if err != nil {
 			return "", badInput("Any Call did not sell this number: %v", err)
 		}
@@ -482,10 +482,10 @@ func (a *API) assignNumber(ctx context.Context, id, custID int64, by string) (st
 	today := time.Now().UTC()
 	if kyc {
 		_, err = tx.ExecContext(ctx, `UPDATE dids SET customer_id=?, status='reserved', reserved_at=UTC_TIMESTAMP(), next_bill_on=NULL, bill_day=0,
-			dest_type='none', sip_account_id=NULL, forward_to='', forward_ip='', failover_to='' WHERE id=?`, custID, id)
+			dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='' WHERE id=?`, custID, id)
 	} else {
 		_, err = tx.ExecContext(ctx, `UPDATE dids SET customer_id=?, status='active', reserved_at=NULL, next_bill_on=?, bill_day=?,
-			dest_type='none', sip_account_id=NULL, forward_to='', forward_ip='', failover_to='' WHERE id=?`, custID, today.Format("2006-01-02"), today.Day(), id)
+			dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='' WHERE id=?`, custID, today.Format("2006-01-02"), today.Day(), id)
 	}
 	if err != nil {
 		return "", err
@@ -564,17 +564,10 @@ func (a *API) activateNumber(ctx context.Context, id int64, by, note string) (st
 		what += " " + note
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO did_orders (did_id, number, customer_id, action, provider_id, note, created_by) VALUES (?,?,?,'activate',?,?,?)`,
-		id, number, cust.Int64, prov, numTrim(what, 255), by); err != nil {
+		id, number, cust.Int64, prov, trimTo(what, 255), by); err != nil {
 		return "", err
 	}
 	return "Number activated.", tx.Commit()
-}
-
-func numTrim(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
 }
 
 func (a *API) setNumberState(ctx context.Context, id int64, action, by, note string) (string, error) {
@@ -612,7 +605,7 @@ func (a *API) setNumberState(ctx context.Context, id int64, action, by, note str
 	}
 	act := map[string]string{"suspend": "suspend", "block": "block", "unblock": "unblock"}[action]
 	a.DB.ExecContext(ctx, `INSERT INTO did_orders (did_id, number, customer_id, action, note, created_by) VALUES (?,?,?,?,?,?)`,
-		id, number, cust, act, numTrim(what, 255), by)
+		id, number, cust, act, trimTo(what, 255), by)
 	return msg, nil
 }
 
@@ -810,7 +803,7 @@ func (a *API) numberProviderPay(w http.ResponseWriter, r *http.Request) {
 		by = u.Username
 	}
 	if _, err := a.DB.ExecContext(r.Context(), `INSERT INTO number_provider_payments (provider_id, amount, kind, reference, note, created_by) VALUES (?,?,?,?,?,?)`,
-		in.ProviderID, amt.String(), in.Kind, numTrim(strings.TrimSpace(in.Reference), 80), numTrim(strings.TrimSpace(in.Note), 255), by); err != nil {
+		in.ProviderID, amt.String(), in.Kind, trimTo(strings.TrimSpace(in.Reference), 80), trimTo(strings.TrimSpace(in.Note), 255), by); err != nil {
 		serverError(w, err)
 		return
 	}
@@ -916,7 +909,7 @@ func (a *API) numberProviderStock(w http.ResponseWriter, r *http.Request) {
 		seen[n] = true
 		res, err := a.DB.ExecContext(ctx, `INSERT IGNORE INTO dids (number, country, number_type, area_code, kyc_required, listed, provider_id,
 				setup_price, monthly_price, minute_price, setup_cost, monthly_cost, minute_cost)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, n, numTrim(strings.TrimSpace(in.Country), 60), ntype, numTrim(strings.TrimSpace(in.AreaCode), 10), in.KYC, listed, pid,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, n, trimTo(strings.TrimSpace(in.Country), 60), ntype, trimTo(strings.TrimSpace(in.AreaCode), 10), in.KYC, listed, pid,
 			vals[0], vals[1], vals[2], vals[3], vals[4], vals[5])
 		if err != nil {
 			serverError(w, err)

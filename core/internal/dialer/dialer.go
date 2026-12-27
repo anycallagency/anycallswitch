@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -93,6 +94,10 @@ type campaign struct {
 	dialAs, callerID, answer string
 	p1Action, p1Target       string
 	aiURI, p1AIURI           string
+	agentOff                 bool          // the agent it needs is switched off
+	agentPays                sql.NullInt64 // customer who pays for the agent's minutes
+	agentSell                money.Micro
+	agentSecs, audioSecs     int
 	cps                      float64
 	maxConc, attempts, retry int
 	startAt                  sql.NullTime
@@ -234,11 +239,13 @@ func (r *runner) running(ctx context.Context) ([]campaign, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT c.id, c.customer_id, c.sip_account_id, COALESCE(s.username,''), c.caller_id, c.answer_with,
 			c.press1_action, c.press1_target, COALESCE(a.sip_uri,''), COALESCE(p.sip_uri,''),
 			c.cps, c.max_concurrent, c.attempts, c.retry_minutes, c.start_at, c.hours_from, c.hours_to, c.fee_per_call,
-			c.audio IS NOT NULL AND LENGTH(c.audio) > 44, c.audio_token
+			c.audio IS NOT NULL AND LENGTH(c.audio) > 44, c.audio_token, c.audio_seconds,
+			COALESCE(IF(c.answer_with='ai', a.status, p.status),'')='disabled', IF(c.answer_with='ai', a.customer_id, p.customer_id),
+			COALESCE(IF(c.answer_with='ai', a.sell_per_min, p.sell_per_min),0), COALESCE(IF(c.answer_with='ai', a.max_seconds, p.max_seconds),0)
 		FROM campaigns c
 		LEFT JOIN sip_accounts s ON s.id=c.sip_account_id AND s.status='active'
 		LEFT JOIN ai_agents a ON a.id=c.agent_id
-		LEFT JOIN ai_agents p ON p.id=c.press1_agent_id
+		LEFT JOIN ai_agents p ON p.id=c.press1_agent_id AND c.press1_action='ai'
 		WHERE c.status='running' ORDER BY c.id`)
 	if err != nil {
 		return nil, err
@@ -247,12 +254,14 @@ func (r *runner) running(ctx context.Context) ([]campaign, error) {
 	var out []campaign
 	for rows.Next() {
 		var c campaign
-		var fee string
+		var fee, sell string
 		if err := rows.Scan(&c.id, &c.custID, &c.sipID, &c.dialAs, &c.callerID, &c.answer, &c.p1Action, &c.p1Target, &c.aiURI, &c.p1AIURI,
-			&c.cps, &c.maxConc, &c.attempts, &c.retry, &c.startAt, &c.hoursFrom, &c.hoursTo, &fee, &c.hasAudio, &c.audioToken); err != nil {
+			&c.cps, &c.maxConc, &c.attempts, &c.retry, &c.startAt, &c.hoursFrom, &c.hoursTo, &fee, &c.hasAudio, &c.audioToken,
+			&c.audioSecs, &c.agentOff, &c.agentPays, &sell, &c.agentSecs); err != nil {
 			return nil, err
 		}
 		c.fee, _ = money.Parse(fee)
+		c.agentSell, _ = money.Parse(sell)
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -287,6 +296,8 @@ func (r *runner) running(ctx context.Context) ([]campaign, error) {
 			why = "The SIP account it dials as is missing or disabled."
 		case c.answer == "ivr" && (!c.hasAudio || c.audioToken == ""):
 			why = "The message audio is missing."
+		case c.agentOff:
+			why = "The AI agent is switched off. Enable it, then start the campaign again."
 		case c.answer == "ai" && c.aiURI == "":
 			why = "The AI agent has no SIP address, so calls cannot reach it."
 		case c.answer == "ivr" && c.p1Action == "ai" && c.p1AIURI == "":
@@ -322,20 +333,35 @@ func (r *runner) dialNext(ctx context.Context, m Originator, c campaign, set map
 		return false, tx.Commit() != nil
 	}
 	paid, _ := money.Parse(feeRaw)
-	if c.fee > 0 && paid == 0 {
+	fee := c.fee
+	if paid != 0 {
+		fee = 0
+	}
+	// money held for calls in progress cannot pay for one more
+	if broke, wait, err := r.moneyFor(ctx, tx, c, number, fee); err != nil {
+		return false, true
+	} else if broke {
+		tx.Rollback()
+		r.pause(ctx, c.id, noMoney)
+		return false, true
+	} else if wait {
+		tx.Rollback()
+		r.note(ctx, c.id, waitHeld)
+		return false, true
+	}
+	if fee > 0 {
 		if err := ChargeTx(ctx, tx, c.custID, -c.fee, "campaign", fmt.Sprintf("Campaign #%d call to %s", c.id, number), true); err != nil {
 			tx.Rollback()
-			r.pause(ctx, c.id, err.Error())
+			if err == ErrHeld { // a call began since moneyFor looked
+				r.note(ctx, c.id, waitHeld)
+			} else {
+				r.pause(ctx, c.id, err.Error())
+			}
 			return false, true
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE campaign_calls SET fee=? WHERE id=?`, c.fee.String(), id); err != nil {
 			return false, true
 		}
-	} else if avail, err := Available(ctx, tx, c.custID); err == nil && avail <= 0 {
-		// calls are billed per minute by the route script: do not start one with no money behind it
-		tx.Rollback()
-		r.pause(ctx, c.id, "Not enough balance. Top up, then start the campaign again.")
-		return false, true
 	}
 	token := randHex(16)
 	if _, err := tx.ExecContext(ctx, `UPDATE campaign_calls SET status='dialing', attempts=attempts+1, token=?, dialed_at=?, answered_at=NULL, finished_at=NULL,
@@ -345,10 +371,12 @@ func (r *runner) dialNext(ctx context.Context, m Originator, c campaign, set map
 	if err := tx.Commit(); err != nil {
 		return false, true
 	}
+	wallet().Posted(c.custID, fee)
 
 	base := HookBase(set)
 	vars := []string{
 		"__ACS_DIAL_AS=" + c.dialAs,
+		fmt.Sprintf("ACS_CALL=%d", id),
 		fmt.Sprintf("ACS_HOOK=%s/api/dialer/hook/%d/%s", base, id, token),
 		"ACS_MODE=" + c.answer,
 	}
@@ -362,6 +390,14 @@ func (r *runner) dialNext(ctx context.Context, m Originator, c campaign, set map
 		case "ai":
 			vars = append(vars, "ACS_P1_TARGET="+c.p1AIURI)
 		}
+	}
+	if c.agentSecs > 0 {
+		// the phone call never needs to outlast its message and agent: hold money for no more than that
+		secs := int(AIMinutes(c.agentSecs))*60 + 60
+		if c.answer != "ai" {
+			secs += c.audioSecs + 300 // time to listen and press a key
+		}
+		vars = append(vars, fmt.Sprintf("__ACS_MAX_SECS=%d", secs))
 	}
 	cid := c.callerID
 	if cid == "" {
@@ -393,6 +429,34 @@ func (r *runner) dialNext(ctx context.Context, m Originator, c campaign, set map
 	return true, false
 }
 
+const waitHeld = "Waiting: the balance is held for calls in progress."
+
+// moneyFor checks the money for one more call: its fee and, with an AI agent, the first AI minute of
+// this call and of the calls still ringing. broke = the customer's money is used up; wait = calls in
+// progress hold it.
+func (r *runner) moneyFor(ctx context.Context, tx *sql.Tx, c campaign, number string, fee money.Micro) (broke, wait bool, err error) {
+	avail, err := Available(ctx, tx, c.custID)
+	if err != nil {
+		return false, false, err
+	}
+	need, ringing := fee, money.Micro(0)
+	if c.agentPays.Valid && c.agentPays.Int64 == c.custID {
+		rate, free, err := aiRate(ctx, tx, c.custID, c.agentSell)
+		if err != nil {
+			return false, false, err
+		}
+		n, err := aiPending(ctx, tx, c.custID, 0)
+		if err != nil {
+			return false, false, err
+		}
+		tel := wallet().FirstMinute(ctx, tx, c.custID, number)
+		ringing = AIPrice(rate, free, n) + tel*money.Micro(n)
+		need += AIPrice(rate, max(free-n, 0), 1) + tel
+	}
+	held, due := wallet().Held(c.custID)
+	return avail-due-need <= 0, avail-held-ringing-need <= 0, nil
+}
+
 func (r *runner) pause(ctx context.Context, id int64, why string) {
 	r.db.ExecContext(ctx, `UPDATE campaigns SET status='paused', status_note=? WHERE id=?`, clip(why, 250), id)
 	delete(r.lastNote, id)
@@ -400,24 +464,27 @@ func (r *runner) pause(ctx context.Context, id int64, why string) {
 
 // sweep closes calls Asterisk never reported on.
 func (r *runner) sweep(ctx context.Context, now time.Time) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, status FROM campaign_calls WHERE finished_at IS NULL AND
-		((status='dialing' AND dialed_at < ?) OR (status IN ('answered','pressed','optout') AND answered_at < ?))`,
+	rows, err := r.db.QueryContext(ctx, `SELECT cc.id, cc.status, cc.number, c.customer_id FROM campaign_calls cc JOIN campaigns c ON c.id=cc.campaign_id
+		WHERE cc.finished_at IS NULL AND ((cc.status='dialing' AND cc.dialed_at < ?) OR (cc.status IN ('answered','pressed','optout') AND cc.answered_at < ?))`,
 		now.Add(-ringLimit), now.Add(-answerLimit))
 	if err != nil {
 		return
 	}
 	type stuck struct {
-		id     int64
-		status string
+		id, custID     int64
+		status, number string
 	}
 	var list []stuck
 	for rows.Next() {
 		var s stuck
-		rows.Scan(&s.id, &s.status)
+		rows.Scan(&s.id, &s.status, &s.number, &s.custID)
 		list = append(list, s)
 	}
 	rows.Close()
 	for _, s := range list {
+		if wallet().Dialling(s.custID, s.number) {
+			continue // still up: the report was lost while the switch restarted, the end report follows
+		}
 		if s.status == "dialing" {
 			FinishAttempt(ctx, r.db, s.id, "failed", "No report from the phone system.", now)
 		} else {
@@ -463,8 +530,12 @@ func Available(ctx context.Context, q rowQuerier, custID int64) (money.Micro, er
 	return b, nil
 }
 
+// ErrHeld: the balance would cover it, but calls in progress hold the money.
+var ErrHeld = errors.New("Not enough balance: a part of it is held for calls in progress. Try again when they are over, or top up.")
+
 // ChargeTx changes a customer's balance by amt (negative = charge) and writes the ledger row.
-// With mustCover, a charge the customer cannot cover is refused.
+// With mustCover, a charge is refused when the customer cannot cover it, or only with money that is held
+// for calls in progress (ErrHeld).
 func ChargeTx(ctx context.Context, tx *sql.Tx, custID int64, amt money.Micro, kind, note string, mustCover bool) error {
 	var bal, credit, billing string
 	if err := tx.QueryRowContext(ctx, `SELECT balance, credit_limit, billing FROM customers WHERE id=? FOR UPDATE`, custID).Scan(&bal, &credit, &billing); err != nil {
@@ -478,6 +549,9 @@ func ChargeTx(ctx context.Context, tx *sql.Tx, custID int64, amt money.Micro, ki
 	}
 	if mustCover && amt < 0 && avail+amt < 0 {
 		return fmt.Errorf("Not enough balance (needs $%s, available $%s). Top up, then start the campaign again.", (-amt).String(), avail.String())
+	}
+	if mustCover && amt < 0 && avail-Held(custID)+amt < 0 {
+		return ErrHeld
 	}
 	after := b + amt
 	if _, err := tx.ExecContext(ctx, `UPDATE customers SET balance=? WHERE id=?`, after.String(), custID); err != nil {

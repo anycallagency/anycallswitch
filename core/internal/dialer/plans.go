@@ -65,7 +65,7 @@ func Subscribe(ctx context.Context, db *sql.DB, custID, planID int64, by, note s
 		if avail, err := Available(ctx, tx, custID); err != nil || avail < f {
 			return 0, fmt.Errorf("Not enough balance for the first month (needs $%s, available $%s). Add balance first.", f.String(), avail.String())
 		}
-		if err := ChargeTx(ctx, tx, custID, -f, "ai", "AI plan "+name+": first month", false); err != nil {
+		if err := ChargeTx(ctx, tx, custID, -f, "ai", "AI plan "+name+": first month", true); err != nil {
 			return 0, err
 		}
 	}
@@ -79,7 +79,11 @@ func Subscribe(ctx context.Context, db *sql.DB, custID, planID int64, by, note s
 		id, custID, planID, "first", f.String(), before.String(), (before - f).String()); err != nil {
 		return 0, err
 	}
-	return id, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	Posted(custID, f)
+	return id, nil
 }
 
 // CancelSubscription ends a subscription now. There is no refund for the current month.
@@ -95,7 +99,8 @@ func CancelSubscription(ctx context.Context, db *sql.DB, subID int64, note strin
 
 // RenewPlans takes the monthly fee for every subscription that is due. One the wallet
 // cannot cover is suspended (calls go back to the agent's own price) and tried again
-// on every run until it is paid, then it starts a fresh period.
+// on every run until it is paid, then it starts a fresh period. When only money held for calls in
+// progress is missing, the plan stays as it is for up to heldGrace.
 func RenewPlans(ctx context.Context, db *sql.DB, now time.Time) (renewed, suspended int, err error) {
 	rows, err := db.QueryContext(ctx, `SELECT s.id FROM ai_subscriptions s WHERE (s.status='active' AND s.next_bill_at<=?) OR s.status='suspended' ORDER BY s.id LIMIT 500`, now)
 	if err != nil {
@@ -145,6 +150,9 @@ func renewOne(ctx context.Context, db *sql.DB, id int64, now time.Time) (bool, e
 	}
 	if f > 0 {
 		if err := ChargeTx(ctx, tx, cust, -f, "ai", "AI plan "+name+": monthly fee", true); err != nil {
+			if status == "active" && err == ErrHeld && now.Sub(next) < heldGrace {
+				return true, nil
+			}
 			if status == "active" {
 				tx.ExecContext(ctx, `UPDATE ai_subscriptions SET status='suspended', note='Paused: the wallet did not cover the monthly fee.' WHERE id=?`, id)
 				return false, tx.Commit()
@@ -165,8 +173,15 @@ func renewOne(ctx context.Context, db *sql.DB, id int64, now time.Time) (bool, e
 		id, cust, plan, "renewal", f.String(), before.String(), (before - f).String()); err != nil {
 		return false, err
 	}
-	return true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	Posted(cust, f)
+	return true, nil
 }
+
+// heldGrace is how long a monthly fee waits for calls in progress to give back the money they hold.
+const heldGrace = 24 * time.Hour
 
 func lockedBalance(ctx context.Context, tx *sql.Tx, custID int64) (money.Micro, error) {
 	var bal string
@@ -185,7 +200,8 @@ type planPrice struct {
 	included      int64
 }
 
-func pricePlan(ctx context.Context, tx *sql.Tx, cust sql.NullInt64, agentSell money.Micro, mins int64) planPrice {
+// holdID is the call's own hold: included minutes that other calls hold are not free for this one.
+func pricePlan(ctx context.Context, tx *sql.Tx, cust sql.NullInt64, agentSell money.Micro, mins, holdID int64) planPrice {
 	p := planPrice{rate: agentSell}
 	if !cust.Valid {
 		return p
@@ -197,6 +213,8 @@ func pricePlan(ctx context.Context, tx *sql.Tx, cust sql.NullInt64, agentSell mo
 		return p
 	}
 	p.rate, _ = money.Parse(rate)
-	p.included = min(max(incl-used, 0), mins)
+	var others int64
+	tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(included),0) FROM ai_holds WHERE released_at IS NULL AND customer_id=? AND id<>?`, cust.Int64, holdID).Scan(&others)
+	p.included = min(max(incl-used-others, 0), mins)
 	return p
 }

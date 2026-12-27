@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"anycall-switch/internal/text"
 )
 
 // Client is used for every supplier call. Tests may replace it.
@@ -143,9 +145,9 @@ func Path(doc any, path string) string {
 
 // Snippet is the start of a supplier answer, safe to show staff.
 func Snippet(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if len(s) > 160 {
-		s = s[:160] + "…"
+	s := strings.TrimSpace(strings.ToValidUTF8(string(b), ""))
+	if c := text.Cut(s, 160); len(c) < len(s) {
+		s = c + "…"
 	}
 	return s
 }

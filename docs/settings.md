@@ -10,7 +10,7 @@ This page explains every field on **System > Settings**, with its meaning and de
 - Every change is written to **System > Audit Log** with the name of the person.
 - Saved passwords and keys are never shown again.
 
-Some settings have their own screens: [Branding, mail and announcements](branding-and-mail.md), [Backup](backup.md), SMS settings ([SMS](sms.md)), AI settings ([AI calling](ai-calling.md)) and recording (**System > Recordings**, see [Call records](call-records.md#recordings)).
+Some settings have their own screens: [Branding, mail and announcements](branding-and-mail.md), [Backup](backup.md), SMS settings ([SMS](sms.md)), AI settings ([AI calling](ai-calling.md)) and recording, with the days that voicemail messages are kept (**System > Recordings**, see [Call records](call-records.md#recordings)).
 
 ## General
 
@@ -122,7 +122,7 @@ Think before you switch this on. Anyone on the internet can then make an account
 
 ### Sections customers see
 
-One switch for each portal page, for example Web Dialer, Buy Number, SMS, eSIM or Tickets. A page that is off leaves the menu, and customers cannot reach it another way. Dashboard, Profile and Security always stay.
+One switch for each portal page, for example Web Dialer, Buy Number, IVR, Voicemail, SMS, eSIM or Tickets. A page that is off leaves the menu, and customers cannot reach it another way. Numbers that already use an IVR keep using it while **IVR** is off. Dashboard, Profile and Security always stay.
 
 ### Customer portal: what customers may change
 

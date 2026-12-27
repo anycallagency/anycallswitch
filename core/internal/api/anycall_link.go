@@ -42,8 +42,12 @@ func (a *API) anycallView(r *http.Request) map[string]any {
 	if tok != "" {
 		hook = "/api/sms/dlr/" + tok
 	}
+	shown := showSecrets(r, "settings")
+	if !shown {
+		hint, hook = "", "" // the address holds the token that lets anyone post delivery reports
+	}
 	return map[string]any{
-		"connected": key != "", "key_hint": hint, "api_url": set["anycall_api_url"],
+		"connected": key != "", "secret_hidden": !shown, "key_hint": hint, "api_url": set["anycall_api_url"],
 		"sms_markup": anycall.Markup(set, "anycall_sms_markup"), "esim_markup": anycall.Markup(set, "anycall_esim_markup"),
 		"numbers_markup": anycall.Markup(set, "anycall_numbers_markup"),
 		"running":        anycall.Running(), "state": anycall.LoadState(r.Context(), a.DB), "hook_path": hook,

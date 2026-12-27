@@ -33,6 +33,8 @@ const NAVP = [
   { group: "Numbers", icon: "list", items: [
     { path: "buy-number", label: "Buy Number", page: () => ext("portalBuyNumberPage"), desc: "Pick a phone number from the catalogue. The monthly price is shown before you buy." },
     { path: "numbers", label: "My Numbers", page: () => ext("portalNumbersPage"), desc: "The numbers you hold and where their calls go." },
+    { path: "ivr", label: "IVR", page: () => ext("portalIvrPage"), desc: "Voice menus that answer the calls of your numbers." },
+    { path: "voicemail", label: "Voicemail", page: () => ext("portalVoicemailPage"), desc: "Messages callers left in your IVRs." },
   ] },
   { group: "Billing", icon: "wallet", items: [
     { path: "billing", label: "Balance", page: balancePage, alias: ["topup"],
@@ -44,7 +46,7 @@ const NAVP = [
   { group: "AI", icon: "pulse", items: [
     // ext() checks typeof: the page belongs to the dialer module (portal-dialer.js) and is used only when it is loaded
     { path: "ai-plans", label: "AI plans", page: () => ext("portalAiPlansPage"),
-      desc: "Subscribe to an AI plan to answer calls with AI voice agents, run outbound AI campaigns and build IVR menus." },
+      desc: "Subscribe to an AI plan to answer calls with AI voice agents and run outbound AI campaigns." },
     { path: "ai-agents", label: "AI agents", page: () => ext("portalAiAgentsPage"), desc: "Voice agents that answer and place calls for you." },
     { path: "ai-campaigns", label: "Campaigns", page: () => ext("portalCampaignsPage"), desc: "Call lists your AI agents work through." },
     { path: "ai-cdr", label: "AI call history", page: () => ext("portalAiCallsPage"), desc: "Every call an AI agent made or answered." },
@@ -693,7 +695,7 @@ async function sipUsersPage(root, ctx) {
         row("Username", h("span", { class: "mono" }, r.username, " ", copyBtn(r.username, "Copy username"))),
         row("SIP server", h("span", { class: "mono" }, r.server, " ", copyBtn(r.server, "Copy server"))),
         row("Port", h("span", { class: "mono" }, `${r.port} · UDP`)),
-        ip ? null : row("Password", h("div", { class: "with-btn" }, secret,
+        ip ? null : row("Password", r.secret_hidden ? "Hidden for your role" : h("div", { class: "with-btn" }, secret,
           h("button", { class: "btn small", type: "button", onclick: (e) => { secret.type = secret.type === "password" ? "text" : "password"; e.currentTarget.textContent = secret.type === "password" ? "Show" : "Hide"; } }, "Show"),
           copyBtn(r.secret || "", "Copy password"))),
         row("Mode", ip ? "Dedicated IP" : "Dynamic"),
@@ -767,6 +769,7 @@ async function liveCallsPage(root, ctx) {
       { label: "Call ID", cls: "mono muted", render: (r) => r.id },
       { label: "Caller ID", cls: "mono", render: (r) => r.caller_id || "—" },
       { label: "Destination", cls: "mono", render: (r) => r.destination },
+      { label: "SIP user or IVR", render: (r) => r.sip_account || "—" },
       { label: "Status", render: (r) => h("span", { class: "badge ok" }, r.status || "Up") },
       { label: "Duration", num: true, cls: "mono", render: (r) => mmss(r.seconds) },
     ], d.rows, { emptyTitle: "No calls in progress", emptyText: "Nothing is active on your endpoints right now." })));

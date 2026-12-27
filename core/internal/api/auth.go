@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"anycall-switch/internal/text"
 )
 
 const (
@@ -423,7 +425,7 @@ func (a *API) guard(screen string, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		level := "view"
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet && path != "/api/ivrs/simulate" { // the simulator only reads
 			level = "edit"
 		}
 		if !u.can(screen, level) {
@@ -454,9 +456,7 @@ func (a *API) audit(r *http.Request, u *adminUser, action, target, detail string
 		uid = sql.NullInt64{Int64: u.ID, Valid: u.ID > 0}
 		name = u.Username
 	}
-	if len(target) > 128 {
-		target = target[:128]
-	}
+	target = text.Cut(target, 128)
 	a.DB.ExecContext(context.Background(), `INSERT INTO audit_log (user_id, username, action, target, detail, ip) VALUES (?,?,?,?,?,?)`,
 		uid, name, action, target, detail, clientIP(r))
 }

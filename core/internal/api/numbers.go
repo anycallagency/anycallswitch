@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"anycall-switch/internal/anycall"
+	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/jobs"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/rating"
@@ -25,6 +27,7 @@ func (a *API) numbersRoutes(mux *http.ServeMux) {
 	a.mount(mux, a.numberPricesResource())
 	a.mount(mux, a.numberProviderRatesResource())
 	g := a.guard
+	a.ivrRoutes(mux)
 	mux.HandleFunc("POST /api/number-providers/whitelist", g("numbers", a.numberProvidersWhitelist))
 	// the inventory list's own batch and import paths (same as numbers/batch and numbers/import)
 	inv := a.numbersResource()
@@ -66,7 +69,7 @@ func (a *API) numbersRoutes(mux *http.ServeMux) {
 func cleanNumber(s string) string { return rating.Normalize(s) }
 
 // checkDestination makes sure a number's destination belongs to its customer.
-func (a *API) checkDestination(ctx context.Context, custID int64, dest string, sipID any, forward string) error {
+func (a *API) checkDestination(ctx context.Context, custID int64, dest string, sipID any, forward string, ivrID any) error {
 	switch dest {
 	case "sip":
 		id, _ := sipID.(int64)
@@ -79,6 +82,9 @@ func (a *API) checkDestination(ctx context.Context, custID int64, dest string, s
 		if f := cleanNumber(forward); len(f) < 5 || len(f) > 20 {
 			return badInput("Forward to must be a full phone number with country code, like 14155550100.")
 		}
+	case "ivr":
+		id, _ := ivrID.(int64)
+		return checkNumberIVR(ctx, a.DB, custID, id)
 	}
 	return nil
 }
@@ -104,8 +110,9 @@ func (a *API) numbersResource() *resource {
 			{Name: "monthly_cost", Kind: kMoney},
 			{Name: "minute_cost", Kind: kMoney},
 			{Name: "connect_price", Kind: kMoney},
-			{Name: "dest_type", Kind: kEnum, Enum: []string{"none", "sip", "forward", "ip"}},
+			{Name: "dest_type", Kind: kEnum, Enum: []string{"none", "sip", "forward", "ip", "ivr"}},
 			{Name: "sip_account_id", Kind: kInt},
+			{Name: "ivr_id", Kind: kInt},
 			{Name: "forward_to", Kind: kStr, Max: 32},
 			{Name: "forward_ip", Kind: kStr, Max: 80},
 			{Name: "failover_to", Kind: kStr, Max: 32},
@@ -154,13 +161,13 @@ func (a *API) numbersResource() *resource {
 			}
 			// the destination must belong to the customer the number ends up with
 			var cur struct {
-				cust, sip sql.NullInt64
-				dest, fwd string
+				cust, sip, ivr sql.NullInt64
+				dest, fwd      string
 			}
 			cur.dest = "none"
 			if id > 0 {
-				a.DB.QueryRowContext(ctx, `SELECT customer_id, dest_type, sip_account_id, forward_to FROM dids WHERE id=?`, id).
-					Scan(&cur.cust, &cur.dest, &cur.sip, &cur.fwd)
+				a.DB.QueryRowContext(ctx, `SELECT customer_id, dest_type, sip_account_id, forward_to, ivr_id FROM dids WHERE id=?`, id).
+					Scan(&cur.cust, &cur.dest, &cur.sip, &cur.fwd, &cur.ivr)
 			}
 			cust := cur.cust.Int64
 			if c, ok := v["customer_id"]; ok {
@@ -178,12 +185,27 @@ func (a *API) numbersResource() *resource {
 			if f, ok := v["forward_to"].(string); ok {
 				fwd = f
 			}
+			var menu any = cur.ivr.Int64
+			if m, ok := v["ivr_id"]; ok {
+				menu = m
+			}
+			if dest != "ivr" && (cur.ivr.Valid || v["ivr_id"] != nil) {
+				v["ivr_id"] = nil
+			}
 			if cust == 0 {
 				return nil // a free number keeps no destination; numberSaved clears it
 			}
-			return a.checkDestination(ctx, cust, dest, sip, fwd)
+			if dest == "ivr" && cur.dest == dest && cust == cur.cust.Int64 && menu == any(cur.ivr.Int64) {
+				return nil // a new price must not fail because the IVR was switched off meanwhile
+			}
+			return a.checkDestination(ctx, cust, dest, sip, fwd, menu)
 		},
-		OnSaved: a.numberSaved,
+		OnSaved: func(ctx context.Context, id int64, old map[string]any) error {
+			if err := a.numberSaved(ctx, id, old); err != nil {
+				return err
+			}
+			return a.numberIVRSaved(ctx, id, old)
+		},
 	}
 }
 
@@ -238,10 +260,10 @@ func (a *API) numberSaved(ctx context.Context, id int64, old map[string]any) err
 	}
 	if !cust.Valid {
 		if status == "blocked" {
-			_, err := a.DB.ExecContext(ctx, `UPDATE dids SET dest_type='none', sip_account_id=NULL, forward_to='', forward_ip='', failover_to='', next_bill_on=NULL, bill_day=0, reserved_at=NULL WHERE id=?`, id)
+			_, err := a.DB.ExecContext(ctx, `UPDATE dids SET dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='', next_bill_on=NULL, bill_day=0, reserved_at=NULL WHERE id=?`, id)
 			return err
 		}
-		_, err := a.DB.ExecContext(ctx, `UPDATE dids SET status='available', dest_type='none', sip_account_id=NULL, forward_to='', forward_ip='', failover_to='', next_bill_on=NULL, bill_day=0, reserved_at=NULL WHERE id=?`, id)
+		_, err := a.DB.ExecContext(ctx, `UPDATE dids SET status='available', dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='', next_bill_on=NULL, bill_day=0, reserved_at=NULL WHERE id=?`, id)
 		return err
 	}
 	oldCust := int64(0)
@@ -274,6 +296,48 @@ func (a *API) numberSaved(ctx context.Context, id int64, old map[string]any) err
 		a.DB.ExecContext(ctx, `UPDATE dids SET status='active' WHERE id=?`, id)
 	}
 	return nil
+}
+
+// numberIVRSaved looks at the IVR of a saved number again, now with the customer's row held like a change or
+// delete of the IVR does. If somebody deleted the IVR or switched it off since the check, the number goes
+// back to where it was.
+func (a *API) numberIVRSaved(ctx context.Context, id int64, old map[string]any) error {
+	var cust, menu int64
+	err := a.DB.QueryRowContext(ctx, `SELECT customer_id, ivr_id FROM dids WHERE id=? AND dest_type='ivr' AND customer_id IS NOT NULL AND ivr_id IS NOT NULL`, id).Scan(&cust, &menu)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	none := []any{"none", nil, nil, "", ""}
+	back, check := none, checkNumberIVR
+	switch {
+	case old == nil || intOf(old["customer_id"]) != cust:
+	case old["dest_type"] == "ivr" && intOf(old["ivr_id"]) == menu:
+		check = ivrExists // a new price must not fail because the IVR was switched off meanwhile
+	default:
+		back = []any{old["dest_type"], old["sip_account_id"], old["ivr_id"], old["forward_to"], old["forward_ip"]}
+	}
+	var refused error
+	err = a.forCustomer(ctx, cust, func(tx *sql.Tx) error {
+		err := check(ctx, tx, cust, menu)
+		var ce checkError
+		if !errors.As(err, &ce) {
+			return err
+		}
+		refused = err
+		if back[0] == "ivr" && ivrExists(ctx, tx, cust, intOf(back[2])) != nil {
+			back = none
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE dids SET dest_type=?, sip_account_id=?, ivr_id=?, forward_to=?, forward_ip=? WHERE id=? AND dest_type='ivr' AND ivr_id=?`,
+			append(back, id, menu)...)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return refused
 }
 
 // releaseNumber puts a number back in stock. custID > 0 limits it to that owner.
@@ -321,7 +385,7 @@ func (a *API) releaseNumberRefund(ctx context.Context, id, custID int64, by stri
 	if status == "blocked" {
 		newStatus = "blocked"
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE dids SET customer_id=NULL, status=?, dest_type='none', sip_account_id=NULL, forward_to='', forward_ip='', failover_to='',
+	if _, err := tx.ExecContext(ctx, `UPDATE dids SET customer_id=NULL, status=?, dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='',
 		next_bill_on=NULL, bill_day=0, reserved_at=NULL WHERE id=?`, newStatus, id); err != nil {
 		return 0, err
 	}
@@ -351,7 +415,7 @@ func (a *API) numberRelease(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) orderRows(ctx context.Context, where string, args ...any) ([]map[string]any, error) {
-	rows, err := a.DB.QueryContext(ctx, `SELECT o.id, o.did_id, o.number, o.customer_id, COALESCE(c.name,''), o.action, COALESCE(o.period,''),
+	rows, err := a.DB.QueryContext(ctx, `SELECT o.id, o.did_id, o.number, o.customer_id, `+custNameSQL("c", "o.customer_id")+`, o.action, COALESCE(o.period,''),
 			o.amount, o.note, o.created_by, o.created_at
 		FROM did_orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE `+where+` ORDER BY o.id DESC LIMIT 500`, args...)
 	if err != nil {
@@ -399,8 +463,9 @@ func (a *API) portalNumbers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := a.DB.QueryContext(ctx, `SELECT d.id, d.number, d.country, d.number_type, d.kyc_required, d.status, d.setup_price, d.monthly_price, d.minute_price,
-			COALESCE(d.provider_id,0), d.dest_type, d.sip_account_id, d.forward_to, d.next_bill_on, COALESCE(s.username,''), d.forward_ip, d.failover_to, d.connect_price, d.sms_enabled
-		FROM dids d LEFT JOIN sip_accounts s ON s.id=d.sip_account_id WHERE d.customer_id=? ORDER BY d.number`, cid)
+			COALESCE(d.provider_id,0), d.dest_type, d.sip_account_id, d.forward_to, d.next_bill_on, COALESCE(s.username,''), d.forward_ip, d.failover_to, d.connect_price, d.sms_enabled,
+			d.ivr_id, COALESCE(i.name,'')
+		FROM dids d LEFT JOIN sip_accounts s ON s.id=d.sip_account_id LEFT JOIN ivrs i ON i.id=d.ivr_id AND i.customer_id=d.customer_id WHERE d.customer_id=? ORDER BY d.number`, cid)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -411,19 +476,19 @@ func (a *API) portalNumbers(w http.ResponseWriter, r *http.Request) {
 	active := 0
 	for rows.Next() {
 		var id, prov int64
-		var sip sql.NullInt64
+		var sip, menu sql.NullInt64
 		var next sql.NullTime
 		var kyc bool
-		var number, country, ntype, status, setup, monthly, minute, dest, fwd, user, fip, fo, conn string
+		var number, country, ntype, status, setup, monthly, minute, dest, fwd, user, fip, fo, conn, menuName string
 		var smsOn bool
-		if err := rows.Scan(&id, &number, &country, &ntype, &kyc, &status, &setup, &monthly, &minute, &prov, &dest, &sip, &fwd, &next, &user, &fip, &fo, &conn, &smsOn); err != nil {
+		if err := rows.Scan(&id, &number, &country, &ntype, &kyc, &status, &setup, &monthly, &minute, &prov, &dest, &sip, &fwd, &next, &user, &fip, &fo, &conn, &smsOn, &menu, &menuName); err != nil {
 			serverError(w, err)
 			return
 		}
 		pr := jobs.ApplyPrices(rules, jobs.NumberPrice{Setup: mic(setup), Monthly: mic(monthly), Minute: mic(minute), Connect: mic(conn)}, id, prov, ntype)
 		row := map[string]any{"connect_price": pr.Connect.String(), "forward_ip": fip, "failover_to": fo, "sms_enabled": smsOn, "id": id, "number": number, "country": country, "number_type": ntype, "kyc_required": kyc, "status": status,
 			"setup_price": pr.Setup.String(), "monthly_price": pr.Monthly.String(), "minute_price": pr.Minute.String(), "price_overridden": pr.Overridden,
-			"dest_type": dest, "sip_account_id": sip.Int64, "sip_account": user, "forward_to": fwd, "next_bill_on": nil}
+			"dest_type": dest, "sip_account_id": sip.Int64, "sip_account": user, "forward_to": fwd, "ivr_id": menu.Int64, "ivr": menuName, "next_bill_on": nil}
 		if next.Valid {
 			row["next_bill_on"] = next.Time.Format("2006-01-02")
 		}
@@ -446,12 +511,24 @@ func (a *API) portalNumbers(w http.ResponseWriter, r *http.Request) {
 		}
 		srows.Close()
 	}
+	ivrs := []map[string]any{}
+	if !a.sectionOff(ctx, "ivr") {
+		st, err := a.readStock(ctx, cid)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		for _, x := range sorted(st.ivrs, func(x *ivrInfo) string { return x.name }) {
+			// not ready: listed, but a number cannot be sent there yet
+			ivrs = append(ivrs, map[string]any{"id": x.id, "name": x.name, "ready": x.enabled && len(st.problems(x.id, x.flow)) == 0})
+		}
+	}
 	var kyc struct{ status, note string }
 	kyc.status = "none"
 	a.DB.QueryRowContext(ctx, `SELECT status, decision_note FROM kyc_submissions WHERE customer_id=?`, cid).Scan(&kyc.status, &kyc.note)
 	var bal string
 	a.DB.QueryRowContext(ctx, `SELECT balance FROM customers WHERE id=?`, cid).Scan(&bal)
-	ok(w, map[string]any{"rows": out, "sip_accounts": sips, "kyc": map[string]any{"status": kyc.status, "decision_note": kyc.note},
+	ok(w, map[string]any{"rows": out, "sip_accounts": sips, "ivrs": ivrs, "kyc": map[string]any{"status": kyc.status, "decision_note": kyc.note},
 		"balance": mic(bal).String(), "summary": map[string]any{"held": len(out), "active": active, "monthly": monthlyTotal.String()}})
 }
 
@@ -562,14 +639,19 @@ func (a *API) portalNumberBuy(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusPaymentRequired, fmt.Sprintf("Not enough money. %s $%s and you have $%s. Top up first.", what, money2(price), money2(avail)))
 		return
 	}
+	if price > 0 && avail-dialer.Held(cid) < price {
+		fail(w, http.StatusPaymentRequired, dialer.ErrHeld.Error())
+		return
+	}
 	// An Any Call number is bought at Any Call (the switch owner's account) before it is sold here. Any Call
 	// decides whether it needs an identity check, so its answer sets the status.
 	boughtAtAnycall := false
 	if acID.Valid && !acOwned {
-		set, _ := store.Settings(ctx, a.DB)
-		got, err := anycall.BuyNumber(ctx, a.DB, set, acID.Int64, fmt.Sprintf("%d-%d-%d", id, cid, time.Now().UnixNano()))
+		set, _ := store.Settings(ctx, tx)
+		got, err := anycall.BuyNumber(ctx, tx, set, acID.Int64, fmt.Sprintf("%d-%d-%d", id, cid, time.Now().UnixNano()))
 		if err != nil {
-			a.sysEvent(ctx, "warn", "numbers", fmt.Sprintf("Any Call refused to sell number %s for customer #%d: %v", number, cid, err))
+			tx.Rollback()
+			a.sysEvent(ctx, "warning", "numbers", fmt.Sprintf("Any Call refused to sell number %s for customer #%d: %v", number, cid, err))
 			fail(w, http.StatusConflict, "This number cannot be bought right now. Choose another one, or try again later.")
 			return
 		}
@@ -594,11 +676,11 @@ func (a *API) portalNumberBuy(w http.ResponseWriter, r *http.Request) {
 	next := jobs.NextBill(today, today.Day())
 	orderNote := "Bought in the portal. First month paid."
 	if kyc {
-		_, err = tx.ExecContext(ctx, `UPDATE dids SET customer_id=?, status='reserved', reserved_at=UTC_TIMESTAMP(), dest_type='none', sip_account_id=NULL, forward_to='', forward_ip='', failover_to='',
+		_, err = tx.ExecContext(ctx, `UPDATE dids SET customer_id=?, status='reserved', reserved_at=UTC_TIMESTAMP(), dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='',
 			bill_day=0, next_bill_on=NULL WHERE id=?`, cid, id)
 		orderNote = "Bought in the portal and paid. Reserved until staff approve KYC."
 	} else {
-		_, err = tx.ExecContext(ctx, `UPDATE dids SET customer_id=?, status='active', reserved_at=NULL, dest_type='none', sip_account_id=NULL, forward_to='', forward_ip='', failover_to='',
+		_, err = tx.ExecContext(ctx, `UPDATE dids SET customer_id=?, status='active', reserved_at=NULL, dest_type='none', sip_account_id=NULL, ivr_id=NULL, forward_to='', forward_ip='', failover_to='',
 			bill_day=?, next_bill_on=? WHERE id=?`, cid, today.Day(), next.Format("2006-01-02"), id)
 	}
 	if err != nil {
@@ -612,11 +694,12 @@ func (a *API) portalNumberBuy(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := tx.Commit(); err != nil {
 		if boughtAtAnycall {
-			a.sysEvent(ctx, "err", "numbers", fmt.Sprintf("Number %s was bought at Any Call but could not be saved for customer #%d: %v. Give it to the customer on Numbers.", number, cid, err))
+			a.sysEvent(ctx, "critical", "numbers", fmt.Sprintf("Number %s was bought at Any Call but could not be saved for customer #%d: %v. Give it to the customer on Numbers.", number, cid, err))
 		}
 		serverError(w, err)
 		return
 	}
+	dialer.Posted(cid, price)
 	if boughtAtAnycall {
 		a.routeAnycallNumber(acID.Int64, number)
 	}
@@ -640,16 +723,18 @@ func (a *API) portalNumberSet(w http.ResponseWriter, r *http.Request) {
 		ForwardTo  string `json:"forward_to"`
 		ForwardIP  string `json:"forward_ip"`
 		FailoverTo string `json:"failover_to"`
+		IVRID      int64  `json:"ivr_id"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	var owner sql.NullInt64
-	if err := a.DB.QueryRowContext(r.Context(), `SELECT customer_id FROM dids WHERE id=?`, id).Scan(&owner); err != nil || owner.Int64 != cid {
+	const current = `SELECT customer_id, ivr_id FROM dids WHERE id=?`
+	var owner, had sql.NullInt64
+	if err := a.DB.QueryRowContext(r.Context(), current, id).Scan(&owner, &had); err != nil || owner.Int64 != cid {
 		fail(w, http.StatusNotFound, "Not found.")
 		return
 	}
-	var sip sql.NullInt64
+	var sip, menu sql.NullInt64
 	fwd, ip, fo := "", "", cleanNumber(in.FailoverTo)
 	switch in.DestType {
 	case "sip":
@@ -662,9 +747,15 @@ func (a *API) portalNumberSet(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "Give an IP address, optionally with a port, like 203.0.113.10 or 203.0.113.10:5080.")
 			return
 		}
+	case "ivr":
+		menu = sql.NullInt64{Int64: in.IVRID, Valid: true}
+		if menu != had && a.sectionOff(r.Context(), "ivr") {
+			fail(w, http.StatusForbidden, "IVRs are not available on this switch.")
+			return
+		}
 	case "none":
 	default:
-		fail(w, http.StatusBadRequest, "Choose where calls go: a SIP account, a phone number or an IP address.")
+		fail(w, http.StatusBadRequest, "Choose where calls go: a SIP account, an IVR, a phone number or an IP address.")
 		return
 	}
 	if fo != "" && (len(fo) < 5 || len(fo) > 20) {
@@ -672,11 +763,13 @@ func (a *API) portalNumberSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.DestType == "none" || in.DestType == "forward" {
-		fo = "" // a failover only follows a SIP or IP destination
+		fo = "" // a failover only follows a SIP, IVR or IP destination
 	}
-	if err := a.checkDestination(r.Context(), cid, in.DestType, in.SIPID, fwd); err != nil {
-		a.writeError(w, err)
-		return
+	if in.DestType != "ivr" {
+		if err := a.checkDestination(r.Context(), cid, in.DestType, in.SIPID, fwd, in.IVRID); err != nil {
+			a.writeError(w, err)
+			return
+		}
 	}
 	if in.DestType == "ip" {
 		if err := jobs.EnsureIPForwardEndpoint(r.Context(), a.DB); err != nil {
@@ -684,9 +777,23 @@ func (a *API) portalNumberSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, err := a.DB.ExecContext(r.Context(), `UPDATE dids SET dest_type=?, sip_account_id=?, forward_to=?, forward_ip=?, failover_to=? WHERE id=? AND customer_id=?`,
-		in.DestType, sip, fwd, ip, fo, id, cid); err != nil {
-		serverError(w, err)
+	// with the customer's row held: the IVR cannot be deleted or switched off between the check and the write
+	if err := a.forCustomer(r.Context(), cid, func(tx *sql.Tx) error {
+		if in.DestType == "ivr" {
+			if err := tx.QueryRowContext(r.Context(), current, id).Scan(&owner, &had); err != nil {
+				return err
+			}
+			if menu != had { // a new failover must not fail because the IVR was switched off meanwhile
+				if err := checkNumberIVR(r.Context(), tx, cid, in.IVRID); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := tx.ExecContext(r.Context(), `UPDATE dids SET dest_type=?, sip_account_id=?, ivr_id=?, forward_to=?, forward_ip=?, failover_to=? WHERE id=? AND customer_id=?`,
+			in.DestType, sip, menu, fwd, ip, fo, id, cid)
+		return err
+	}); err != nil {
+		a.writeError(w, err)
 		return
 	}
 	ok(w, map[string]bool{"ok": true})
@@ -729,7 +836,11 @@ func (a *API) routeAnycallNumber(anycallID int64, number string) {
 		set, _ := store.Settings(ctx, a.DB)
 		host := anycall.PublicIP()
 		if err := anycall.RouteNumberHere(ctx, set, anycallID, host); err != nil {
-			a.sysEvent(ctx, "warn", "numbers", fmt.Sprintf("Number %s: Any Call could not be told to send its calls to this switch (%v). In your Any Call portal set the number to forward to %s.", number, err, host))
+			a.sysEvent(ctx, "warning", "numbers", fmt.Sprintf("Number %s: Any Call could not be told to send its calls to this switch (%v). In your Any Call portal set the number to forward to %s.", number, err, host))
+			return
+		}
+		if seen := anycall.SeenIP(); seen != "" && seen != host {
+			a.sysEvent(ctx, "warning", "numbers", fmt.Sprintf("Number %s was bought, but its calls will be refused: they are sent to %s, while Any Call sees this switch at %s. Both must be the same IPv4 address. Correct ANYCALL_PUBLIC_IP in anycall.env, or send this server's web traffic out through %s.", number, host, seen, host))
 			return
 		}
 		a.sysEvent(ctx, "info", "numbers", fmt.Sprintf("Number %s bought at Any Call; its calls now come to this switch (%s).", number, host))

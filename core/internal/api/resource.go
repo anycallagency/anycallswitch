@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/csv"
@@ -36,6 +37,7 @@ type field struct {
 	ReadOnly bool // shown, never written through the generic endpoints
 	Filter   bool // allowed as ?name= in lists
 	Secret   bool // never sent back; an empty value on update keeps the stored one
+	EditOnly bool // sent only to users who may edit the screen; others get "" and secret_hidden (secrets.go)
 	Signed   bool // ints and money may be negative
 }
 
@@ -56,6 +58,8 @@ type resource struct {
 	Check func(ctx context.Context, r *http.Request, id int64, vals map[string]any) error
 	// OnSaved runs after create/update with the old row (nil on create).
 	OnSaved func(ctx context.Context, id int64, old map[string]any) error
+	// Delete removes one row in place of a plain DELETE.
+	Delete func(ctx context.Context, r *http.Request, id int64) error
 	// OnDeleted runs after a delete with the deleted row.
 	OnDeleted func(ctx context.Context, old map[string]any) error
 }
@@ -149,13 +153,15 @@ func (a *API) scope(r *http.Request, res *resource) (string, []any) {
 }
 
 // ownsCustomer is false when a staff member limited to their own customers asks for someone else's.
+// Their deleted customers stay theirs: the money history of those can still be opened.
 func (a *API) ownsCustomer(r *http.Request, custID int64) bool {
 	u := currentUser(r)
 	if u == nil || !u.OwnOnly {
 		return true
 	}
 	var n int
-	a.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM customers WHERE id=? AND account_manager_id=?`, custID, u.ID).Scan(&n)
+	a.DB.QueryRowContext(r.Context(), `SELECT (SELECT COUNT(*) FROM customers WHERE id=? AND account_manager_id=?)
+		+ (SELECT COUNT(*) FROM deleted_customers WHERE id=? AND account_manager_id=?)`, custID, u.ID, custID, u.ID).Scan(&n)
 	return n > 0
 }
 
@@ -165,7 +171,7 @@ func (a *API) list(res *resource) http.HandlerFunc {
 		qv := r.URL.Query()
 		if q := strings.TrimSpace(qv.Get("q")); q != "" && len(res.Search) > 0 {
 			var or []string
-			for _, c := range res.Search {
+			for _, c := range res.searchCols(r) {
 				or = append(or, "t."+quoteCol(c)+" LIKE ?")
 				args = append(args, "%"+q+"%")
 			}
@@ -218,6 +224,7 @@ func (a *API) list(res *resource) http.HandlerFunc {
 		if list == nil {
 			list = []map[string]any{}
 		}
+		res.hideSecrets(r, list...)
 		ok(w, map[string]any{"rows": list, "total": total})
 	}
 }
@@ -258,6 +265,7 @@ func (a *API) get(res *resource) http.HandlerFunc {
 			fail(w, http.StatusNotFound, "Not found.")
 			return
 		}
+		res.hideSecrets(r, row)
 		ok(w, row)
 	}
 }
@@ -265,9 +273,11 @@ func (a *API) get(res *resource) http.HandlerFunc {
 // values validates input into column -> value. create=true enforces required fields.
 func (res *resource) values(in map[string]json.RawMessage, create bool) (map[string]any, error) {
 	out := map[string]any{}
+	// a row read while its secrets were hidden and sent back whole: the empty values are not a change
+	hidden := string(in["secret_hidden"]) == "true"
 	for _, f := range res.Fields {
 		raw, present := in[f.Name]
-		if f.ReadOnly {
+		if f.ReadOnly || (hidden && f.EditOnly && !create) {
 			continue
 		}
 		if !present {
@@ -458,20 +468,30 @@ func (a *API) insertRow(ctx context.Context, r *http.Request, res *resource, val
 
 var errNotOwn = errors.New("That customer is not one of yours.")
 
-// checkError reports a validation problem from Check as a plain 400.
-type checkError struct{ msg string }
+// checkError reports a validation problem from Check in plain words: a 400, or the code it names.
+type checkError struct {
+	msg  string
+	code int
+}
 
 func (e checkError) Error() string { return e.msg }
 
-func badInput(format string, args ...any) error { return checkError{fmt.Sprintf(format, args...)} }
+func badInput(format string, args ...any) error { return checkError{msg: fmt.Sprintf(format, args...)} }
+
+// badConflict is badInput for a value that does not go with what is stored: a 409.
+func badConflict(format string, args ...any) error {
+	return checkError{msg: fmt.Sprintf(format, args...), code: http.StatusConflict}
+}
 
 func (a *API) writeError(w http.ResponseWriter, err error) {
 	var ce checkError
 	switch {
 	case errors.As(err, &ce):
-		fail(w, http.StatusBadRequest, ce.msg)
+		fail(w, cmp.Or(ce.code, http.StatusBadRequest), ce.msg)
 	case errors.Is(err, errNotOwn):
 		fail(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, errCustomerGone):
+		fail(w, http.StatusConflict, err.Error())
 	default:
 		dbError(w, err)
 	}
@@ -564,6 +584,14 @@ func (a *API) update(res *resource) http.HandlerFunc {
 	}
 }
 
+func (a *API) deleteRow(r *http.Request, res *resource, id int64) error {
+	if res.Delete != nil {
+		return res.Delete(r.Context(), r, id)
+	}
+	_, err := a.DB.ExecContext(r.Context(), "DELETE FROM "+res.Table+" WHERE id=?", id)
+	return err
+}
+
 func (a *API) remove(res *resource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, okID := pathID(w, r)
@@ -575,8 +603,8 @@ func (a *API) remove(res *resource) http.HandlerFunc {
 			fail(w, http.StatusNotFound, "Not found.")
 			return
 		}
-		if _, err := a.DB.ExecContext(r.Context(), "DELETE FROM "+res.Table+" WHERE id=?", id); err != nil {
-			dbError(w, err)
+		if err := a.deleteRow(r, res, id); err != nil {
+			a.writeError(w, err)
 			return
 		}
 		if res.OnDeleted != nil {
@@ -635,7 +663,7 @@ func (a *API) batch(res *resource) http.HandlerFunc {
 					skipped++
 					continue
 				}
-				if _, err = a.DB.ExecContext(r.Context(), "DELETE FROM "+res.Table+" WHERE id=?", id); err == nil && res.OnDeleted != nil {
+				if err = a.deleteRow(r, res, id); err == nil && res.OnDeleted != nil {
 					err = res.OnDeleted(r.Context(), old)
 				}
 			} else {

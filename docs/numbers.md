@@ -10,9 +10,11 @@ This page explains phone numbers for incoming calls: how to put them in stock, s
 | **Numbers > Inventory** | Add numbers, give them to customers, set where calls go |
 | **Numbers > Provider** | Keep the companies your numbers come from, with their addresses and prices |
 | **Numbers > Custom pricing** | Give one customer other prices |
+| **Numbers > IVR** | Make voice menus that answer the calls of a number. See [IVR and voicemail](ivr.md) |
+| **Numbers > Voicemail** | Listen to messages that callers left in an IVR |
 | **Numbers > KYC Review** | Check identity papers for numbers that need them |
 
-Customers have the pages **Buy Number** and **My Numbers** in the portal, in the group **Numbers**.
+Customers have the pages **Buy Number**, **My Numbers**, **IVR** and **Voicemail** in the portal, in the group **Numbers**.
 
 There are two ways to get numbers:
 
@@ -121,23 +123,28 @@ Set it with **Forwarding…** in the inventory, or let the customer do it in **M
 |---|---|
 | **Not set yet** | Calls are refused |
 | **SIP user** | One of the customer's SIP accounts rings for 30 seconds |
+| **IVR** | A voice menu answers: keys, office hours, queues, voicemail and more. See [IVR and voicemail](ivr.md) |
 | **IP address** | The call is sent to the customer's own phone system, for example 203.0.113.10:5060. It rings for 30 seconds |
 | **Phone number** | The call goes out again to a normal phone number and rings for 60 seconds |
 
-**Failover number:** for a SIP user or an IP address you can add a phone number that rings when the first destination is busy, offline or does not answer. It is not used when the caller hangs up first.
+**Failover number:** for a SIP user or an IP address you can add a phone number that rings when the first destination is busy, offline or does not answer. It is not used when the caller hangs up first. For an IVR you can add one too, but it rings only when the IVR is switched off or missing, not when nobody answers inside the IVR.
 
 Things to know:
 
-- The SIP account must belong to the same customer.
+- The SIP account or IVR must belong to the same customer.
+- An IVR can be chosen when it is switched on and has no problems.
+- With an IVR, the customer pays the incoming price from the moment the IVR answers, also while the caller waits. See [What a call costs](ivr.md#what-a-call-costs).
 - A phone number needs the country code: "Forward to must be a full phone number with country code, like 14155550100."
 - A customer can enter only public IP addresses in the portal.
 - A call to **Phone number**, or to the failover number, is a second call. The customer pays the incoming price of the number and also the normal price of the outgoing call. You see two call records.
 - The called person sees the original caller's number. Some carriers refuse a caller ID that is not yours. Ask your carrier.
 - Forwarded calls use the route group of the price, or of the plan. The plan's prefix and caller ID routing rules do not apply to them.
+- The customer's [number rules](customers.md#number-rules) and the areas their plan allows apply to the phone number and to the failover number too. A number they refuse is not called, and the call record says why.
+- For the customers of a reseller, the outgoing call is also taken from the reseller's wallet, at the reseller's price.
 
 ### SIP delivery
 
-**Security / caller-ID…** in the row menu has the switch for SIP delivery. When it is off, calls are not sent to a SIP account or an IP address. Only a phone number or a failover number rings. The drawer holds more switches about using the number as a caller ID for outgoing calls. In this version the switch saves them, but they do not block or allow any call. Use the lists on the [Security](security.md) page for that.
+**Security / caller-ID…** in the row menu has the switch for SIP delivery. When it is off, calls are not sent to a SIP account or an IP address. Only a phone number or a failover number rings. An IVR still answers, but its steps for SIP accounts, ring groups and queues are passed over as if nobody answered. The drawer holds more switches about using the number as a caller ID for outgoing calls. In this version the switch saves them, but they do not block or allow any call. Use the lists on the [Security](security.md) page for that.
 
 ## Monthly billing
 
@@ -196,7 +203,7 @@ Two flags in the list of numbers point to problems:
 | Flag | Meaning | What to do |
 |---|---|---|
 | **NO FORWARD** | Active, but no destination is set | Set a destination, or ask the customer to do it |
-| **ALL MISSED** | Calls came in and none was answered | Check the phone or the address behind the number |
+| **ALL MISSED** | Calls came in and none was answered. A number with an IVR does not get this flag, because the IVR answers | Check the phone or the address behind the number |
 
 On **Numbers > Provider**, below the list, you find **Provider usage** (calls, minutes, buy, sell and margin) and **Provider payments** (owed, paid and balance). Staff whose role hides prices do not see the payments. **Record payment** adds what you paid. This is bookkeeping only and never blocks a call.
 
@@ -229,6 +236,8 @@ Look at **System > System Events**. The events say what to do:
 | Event starts with | Meaning |
 |---|---|
 | Number … : Any Call could not be told to send its calls to this switch | Set the forwarding by hand in your Any Call portal. The event shows the address to enter |
+| Number … was bought, but its calls will be refused | The calls are sent to another address than the one at which Any Call sees your switch. Both must be the same IPv4 address. The event names both addresses and the setting to correct |
+| Calls to numbers bought from Any Call may be refused | Any Call sees your switch at another address than the one it uses for calls. Both must be the same IPv4 address |
 
 When a customer gives back such a number, it stays in your stock and you still own it at Any Call. You can sell it again.
 
@@ -240,6 +249,7 @@ Open **Reports > CDR**, choose **Inbound**, and click the call. The reason is wr
 
 ## Next
 
+- [IVR and voicemail](ivr.md)
 - [Customer portal](customer-portal.md)
 - [Any Call link](any-call-link.md)
 - [SMS](sms.md)

@@ -9,8 +9,8 @@ import (
 )
 
 // ModDialer runs once per job tick for the dialer module: it removes browser lines of
-// disabled SIP accounts, renews AI plans and, every five minutes, copies AI agent calls from ElevenLabs
-// and charges the finished ones.
+// disabled SIP accounts, renews AI plans, releases money held for AI calls nobody will charge and,
+// every five minutes, copies AI agent calls from ElevenLabs and charges the finished ones.
 func (r *Runner) ModDialer(ctx context.Context, now time.Time, set map[string]string) error {
 	if _, err := dialer.CleanWebLines(ctx, r.DB); err != nil {
 		return err
@@ -19,7 +19,12 @@ func (r *Runner) ModDialer(ctx context.Context, now time.Time, set map[string]st
 	if _, _, err := dialer.RenewPlans(ctx, r.DB, now); err != nil {
 		return err
 	}
-	if set["ai_provider"] == "off" || now.Minute()%5 != 0 {
+	// money held for AI calls that will never be charged
+	if err := dialer.ReleaseHolds(ctx, r.DB, now); err != nil {
+		return err
+	}
+	// also with the AI provider "Off": that stops new agents, not the bill for calls already made
+	if now.Minute()%5 != 0 {
 		return nil
 	}
 	sctx, cancel := context.WithTimeout(ctx, 50*time.Second)

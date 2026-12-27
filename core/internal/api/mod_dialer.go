@@ -39,6 +39,7 @@ func init() {
 		"webrtc_asterisk_ws":      "str",
 		"webrtc_ice_servers":      "str",
 		"dialer_hook_url":         "str",
+		"ivr_voice_chars_day":     "int",
 	} {
 		settingKeys[k] = kind
 	}
@@ -338,6 +339,10 @@ func (a *API) dlLineReset(w http.ResponseWriter, r *http.Request, s dscope) {
 func (a *API) dlLineOut(w http.ResponseWriter, r *http.Request, s dscope, reset bool) {
 	id, good := pathID(w, r)
 	if !good {
+		return
+	}
+	if sipHidden(r) || !s.portal() && !showSecrets(r, "dialer") {
+		fail(w, http.StatusForbidden, msgHidden+" The line's password lets anyone call on the customer's balance.")
 		return
 	}
 	ctx := r.Context()

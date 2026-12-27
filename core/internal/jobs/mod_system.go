@@ -30,6 +30,7 @@ import (
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/notify"
 	"anycall-switch/internal/store"
+	"anycall-switch/internal/text"
 )
 
 // DefaultRecordingDir matches agi.DefaultRecordingDir.
@@ -70,9 +71,7 @@ func (r *Runner) ModSystem(ctx context.Context, now time.Time, set map[string]st
 
 // Event writes a System Events line; critical ones go to Telegram when that alert is on.
 func (r *Runner) Event(ctx context.Context, severity, scope, msg string) {
-	if len(msg) > 500 {
-		msg = msg[:500]
-	}
+	msg = text.Cut(msg, 500)
 	r.DB.ExecContext(ctx, `INSERT INTO system_events (severity, scope, message) VALUES (?,?,?)`, severity, scope, msg)
 	if severity == "critical" {
 		r.sysAlert(ctx, "events", "Critical: "+msg)
@@ -365,8 +364,8 @@ func (r *Runner) newCustomers(ctx context.Context, set map[string]string) error 
 		lines = append(lines, strings.TrimSpace(name+" "+email))
 	}
 	rows.Close()
-	if len(lines) > 0 {
-		r.sysAlert(ctx, "customers", fmt.Sprintf("New customers (%d): %s", maxID-last, strings.Join(lines, ", ")))
+	if len(lines) > 0 { // names go on their own lines: the message log keeps only the first
+		r.sysAlert(ctx, "customers", fmt.Sprintf("New customers (%d)\n%s", maxID-last, strings.Join(lines, "\n")))
 	}
 	return nil
 }
@@ -517,16 +516,12 @@ func (r *Runner) SendLeadMail(ctx context.Context, max int) (int, int, error) {
 		channel, err := SendMail(ctx, r.DB, j.email, subject, body, MailOpts{Marketing: true})
 		if err != nil {
 			status, msg = "failed", err.Error()
-			if len(msg) > 255 {
-				msg = msg[:255]
-			}
+			msg = text.Cut(msg, 255)
 			failed++
 		} else {
 			sent++
 		}
-		if len(subject) > 200 {
-			subject = subject[:200]
-		}
+		subject = text.Cut(subject, 200)
 		r.DB.ExecContext(ctx, `UPDATE lead_sends SET status=?, error=?, subject=?, channel=?, sent_at=UTC_TIMESTAMP() WHERE id=?`, status, msg, subject, channel, j.id)
 		if j.lead.Valid {
 			r.DB.ExecContext(ctx, `UPDATE leads SET status=IF(status='unsubscribed','unsubscribed',?), sends=sends+1, last_sent_at=UTC_TIMESTAMP() WHERE id=?`, status, j.lead.Int64)
@@ -596,13 +591,9 @@ func SendMail(ctx context.Context, db *sql.DB, to, subject, body string, o MailO
 		status, msg := "sent", ""
 		if err != nil {
 			status, msg = "failed", err.Error()
-			if len(msg) > 255 {
-				msg = msg[:255]
-			}
+			msg = text.Cut(msg, 255)
 		}
-		if len(subject) > 200 {
-			subject = subject[:200]
-		}
+		subject = text.Cut(subject, 200)
 		db.ExecContext(context.WithoutCancel(ctx), `INSERT INTO notifications (channel, recipient, subject, status, error) VALUES ('email',?,?,?,?)`, to, subject, status, msg)
 	}
 	return label, err
@@ -656,9 +647,7 @@ func markSMTP(ctx context.Context, db *sql.DB, id int64, err error) {
 	status, msg := "ok", ""
 	if err != nil {
 		status, msg = "failed", err.Error()
-		if len(msg) > 255 {
-			msg = msg[:255]
-		}
+		msg = text.Cut(msg, 255)
 	}
 	db.ExecContext(context.WithoutCancel(ctx), `UPDATE smtp_servers SET last_status=?, last_error=?, last_at=UTC_TIMESTAMP() WHERE id=?`, status, msg, id)
 }
@@ -766,5 +755,6 @@ func SMTPSend(ctx context.Context, s SMTPServer, from, replyTo, to, subject, bod
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	c.Quit() // the server has taken the message: a line that breaks now must not make the caller send it again
+	return nil
 }

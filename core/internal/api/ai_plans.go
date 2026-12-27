@@ -225,7 +225,7 @@ func plural(n int64, one, many string) string {
 	return strconv.FormatInt(n, 10) + " " + many
 }
 
-const aiSubCols = `x.id, x.customer_id, COALESCE(cu.name,'') AS customer, x.plan_id, p.name AS plan, x.status, x.period_start, x.next_bill_at,
+var aiSubCols = `x.id, x.customer_id, ` + custNameSQL("cu", "x.customer_id") + ` AS customer, x.plan_id, p.name AS plan, x.status, x.period_start, x.next_bill_at,
 	x.minutes_used, p.included_minutes, p.monthly_fee, p.per_min_rate, p.max_concurrent, x.assigned_by, x.note, x.created_at, x.cancelled_at`
 
 func (a *API) aiSubList(w http.ResponseWriter, r *http.Request, s dscope) {
@@ -248,7 +248,7 @@ func (a *API) aiSubList(w http.ResponseWriter, r *http.Request, s dscope) {
 	}
 	where, args = where+mf.sql, append(args, mf.args...)
 	if v := strings.TrimSpace(q.Get("q")); v != "" {
-		where += " AND (cu.name LIKE ? OR p.name LIKE ?)"
+		where += " AND (" + custNameSQL("cu", "x.customer_id") + " LIKE ? OR p.name LIKE ?)"
 		args = append(args, "%"+v+"%", "%"+v+"%")
 	}
 	from := ` FROM ai_subscriptions x JOIN ai_plans p ON p.id=x.plan_id LEFT JOIN customers cu ON cu.id=x.customer_id WHERE 1=1`

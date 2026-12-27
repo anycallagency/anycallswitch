@@ -28,7 +28,7 @@
 ## Why Any Call Switch
 
 - **Small.** The whole switch is one Go program using about 18 MB of RAM. A 2 GB server runs it, Asterisk and the database.
-- **One panel for the whole business.** Outbound and inbound calls, phone numbers, SMS, eSIM, AI calling and payments, for your staff and for your customers.
+- **One panel for the whole business.** Outbound and inbound calls, phone numbers, IVR and voicemail, SMS, eSIM, AI calling and payments, for your staff and for your customers.
 - **No build step for the UI.** The panel and portal are plain HTML, CSS and JavaScript, shipped inside the program.
 
 ## Quick start
@@ -55,7 +55,7 @@ This takes about 10 minutes, most of it building Asterisk.
 a new password straight away.
 
 The [install guide](docs/install.md) covers using your own domain, adding your first carrier and customer, and updates.
-Everything else is in the [documentation](docs/README.md): customers, prices, routing, numbers, AI calling, SMS, eSIM,
+Everything else is in the [documentation](docs/README.md): customers, prices, routing, numbers, IVR, AI calling, SMS, eSIM,
 security, troubleshooting and the API.
 
 ## Compared with MagnusBilling 8

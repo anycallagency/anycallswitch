@@ -66,18 +66,18 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM([]byte(ca))
-	okv, checks := Verify(p, certs[0].Cert, now.Add(5*time.Second), 60*time.Second, roots)
-	if !okv {
+	got, checks := Verify(p, []*x509.Certificate{certs[0].Cert}, now.Add(5*time.Second), 60*time.Second, roots)
+	if got != Pass {
 		t.Fatalf("%+v", checks)
 	}
 	// stale
-	if okv, _ := Verify(p, certs[0].Cert, now.Add(2*time.Minute), 60*time.Second, nil); okv {
+	if got, _ := Verify(p, []*x509.Certificate{certs[0].Cert}, now.Add(2*time.Minute), 60*time.Second, nil); got != Fail {
 		t.Fatal("stale token accepted")
 	}
 	// tampered payload
 	seg := strings.Split(p.Token, ".")
 	bad, _ := Parse(seg[0] + "." + b64.EncodeToString([]byte(`{"attest":"A","dest":{"tn":["19999999999"]},"iat":1,"orig":{"tn":"1"},"origid":"x"}`)) + "." + seg[2])
-	if okv, _ := Verify(bad, certs[0].Cert, now, 60*time.Second, nil); okv {
+	if got, _ := Verify(bad, []*x509.Certificate{certs[0].Cert}, now, 60*time.Second, nil); got != Fail {
 		t.Fatal("tampered token accepted")
 	}
 	// wrong certificate
@@ -85,7 +85,7 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 	k2, _ := ParseKey(k2p)
 	leaf2, _, _ := TestCert(k2, "other", 30, now)
 	c2, _ := ParseCerts([]byte(leaf2))
-	if okv, _ := Verify(p, c2[0].Cert, now, 60*time.Second, nil); okv {
+	if got, _ := Verify(p, []*x509.Certificate{c2[0].Cert}, now, 60*time.Second, nil); got != Fail {
 		t.Fatal("wrong certificate accepted")
 	}
 }

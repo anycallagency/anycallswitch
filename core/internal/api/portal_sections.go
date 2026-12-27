@@ -25,6 +25,7 @@ type portalSection struct {
 var portalSections = []portalSection{
 	{"dialer", "Web Dialer", "Client"}, {"sip-users", "My SIP Users", "Client"}, {"live-calls", "Live Calls", "Client"},
 	{"buy-number", "Buy Number", "Numbers"}, {"numbers", "My Numbers", "Numbers"},
+	{"ivr", "IVR", "Numbers"}, {"voicemail", "Voicemail", "Numbers"},
 	{"billing", "Balance (top up)", "Billing"}, {"transactions", "Wallet", "Billing"}, {"balance", "Payment Info", "Billing"},
 	{"ai-plans", "AI plans", "AI"}, {"ai-agents", "AI agents", "AI"}, {"ai-campaigns", "Campaigns", "AI"},
 	{"ai-cdr", "AI call history", "AI"}, {"ai-subscription", "AI subscription", "AI"},
@@ -107,6 +108,10 @@ func portalOwners(rest, method string) []string {
 			return []string{"buy-number"}
 		}
 		return []string{"numbers", "buy-number"}
+	case "ivrs", "ivr-audio":
+		return []string{"ivr"}
+	case "voicemails":
+		return []string{"voicemail"}
 	case "kyc", "number-orders":
 		return []string{"buy-number", "numbers"}
 	case "tickets":
@@ -176,6 +181,12 @@ func (a *API) portalBlocked(ctx context.Context, r *http.Request) bool {
 	return true
 }
 
+// sectionOff: true when the admin switched one portal section off.
+func (a *API) sectionOff(ctx context.Context, path string) bool {
+	set, err := store.Settings(ctx, a.DB)
+	return err == nil && adminOff(set)[path]
+}
+
 // GET /api/portal-sections: every section, whether customers see it, and why not.
 func (a *API) portalSectionsGet(w http.ResponseWriter, r *http.Request) {
 	set, err := store.Settings(r.Context(), a.DB)
@@ -218,6 +229,6 @@ func (a *API) portalSectionsPut(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	a.audit(r, nil, "portal_sections", "customer portal", "off: "+map[bool]string{true: "none", false: v}[v == ""])
+	a.audit(r, currentUser(r), "portal_sections", "customer portal", "off: "+map[bool]string{true: "none", false: v}[v == ""])
 	a.portalSectionsGet(w, r)
 }

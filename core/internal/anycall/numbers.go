@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"anycall-switch/internal/money"
 )
@@ -19,9 +22,9 @@ import (
 // When a customer buys one, BuyNumber buys that number at Any Call with the key before the switch
 // sells it, then asks Any Call to send its calls to this switch.
 
-// AfterProviderIPs is set by the jobs package: it re-writes the SIP whitelist of number providers.
-// (jobs imports this package, so the call goes through a hook.)
-var AfterProviderIPs func(ctx context.Context, db *sql.DB)
+// AfterProviderIPs is set by the jobs package: it brings the SIP whitelist of number providers in line
+// with the stored addresses. changed says the stored list is new.
+var AfterProviderIPs func(ctx context.Context, db *sql.DB, changed bool)
 
 type acNumber struct {
 	ID         int64  `json:"id"`
@@ -173,6 +176,11 @@ func SyncNumbers(ctx context.Context, db *sql.DB, c *Client, markup float64) (Pa
 	if err != nil {
 		return Part{Status: "error", Note: err.Error()}, err
 	}
+	// a new provider row has no addresses yet: check in now, so calls are accepted from the first number
+	var ips string
+	if db.QueryRowContext(ctx, `SELECT ips FROM number_providers WHERE id=?`, provID).Scan(&ips) == nil && ips == "" {
+		RecheckLicense()
+	}
 	keep := []any{}
 	taken := 0
 	for _, n := range list {
@@ -236,23 +244,145 @@ func SyncNumbers(ctx context.Context, db *sql.DB, c *Client, markup float64) (Pa
 	return Part{Status: "ready", Note: note, Count: len(keep), SyncedAt: now()}, nil
 }
 
+// sentIPsKV keeps the addresses Any Call sent last, to tell them from the ones the owner typed.
+const sentIPsKV = "anycall_sip_ips"
+
 // SetProviderIPs stores the addresses Any Call sends calls from (licence check-in reply) on the Any Call
-// number provider, so calls to bought numbers are accepted. Only valid IPv4/IPv6 addresses are kept.
+// number provider, so calls to bought numbers are accepted. Addresses the owner typed there stay.
 func SetProviderIPs(ctx context.Context, db *sql.DB, ips []string) {
-	clean := []string{}
-	for _, ip := range ips {
-		if p := net.ParseIP(strings.TrimSpace(ip)); p != nil && len(clean) < 20 {
-			clean = append(clean, p.String())
+	var cur, prev string
+	err := db.QueryRowContext(ctx, `SELECT ips FROM number_providers WHERE source=? ORDER BY id LIMIT 1`, Source).Scan(&cur)
+	if err == sql.ErrNoRows {
+		return // no Any Call numbers loaded yet; SyncNumbers asks for a new check-in when it makes the row
+	}
+	if err == nil {
+		if err = db.QueryRowContext(ctx, `SELECT v FROM settings WHERE k=?`, sentIPsKV).Scan(&prev); err == sql.ErrNoRows {
+			err = nil
 		}
 	}
-	v := strings.Join(clean, ",")
-	res, err := db.ExecContext(ctx, `UPDATE number_providers SET ips=? WHERE source=? AND ips<>?`, v, Source, v)
 	if err != nil {
+		log.Printf("anycall: reading the addresses Any Call sends calls from: %v", err)
 		return
 	}
-	if n, _ := res.RowsAffected(); n > 0 && AfterProviderIPs != nil {
-		AfterProviderIPs(ctx, db)
+	v, sent := mergeIPs(cur, prev, ips)
+	if v != cur {
+		_, err = db.ExecContext(ctx, `UPDATE number_providers SET ips=? WHERE source=?`, v, Source)
 	}
+	if err == nil && sent != prev {
+		_, err = db.ExecContext(ctx, `INSERT INTO settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v=VALUES(v)`, sentIPsKV, sent)
+	}
+	if err != nil {
+		log.Printf("anycall: storing the addresses Any Call sends calls from: %v", err)
+		return
+	}
+	if AfterProviderIPs != nil {
+		AfterProviderIPs(ctx, db, v != cur) // every check-in, so a whitelist that was not written gets repaired
+	}
+}
+
+// mergeIPs is the new address list: what Any Call sends now, then what the owner typed (everything in cur
+// that Any Call did not send last time). sent is the clean list Any Call sent. Only valid addresses of
+// Any Call's are kept, 20 at most, and the list never outgrows its 255-character column.
+func mergeIPs(cur, prev string, ips []string) (list, sent string) {
+	split := func(s string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == ';' || r == '\n' || r == '\r' })
+	}
+	var out []string
+	size := 0
+	have := map[string]bool{}
+	add := func(ip string) {
+		if have[ip] || size+len(ip)+1 > 255 {
+			return
+		}
+		have[ip] = true
+		size += len(ip) + 1
+		out = append(out, ip)
+	}
+	for _, ip := range ips {
+		if p := net.ParseIP(strings.TrimSpace(ip)); p != nil && len(out) < 20 {
+			add(p.String())
+		}
+	}
+	sent = strings.Join(out, ",")
+	old := map[string]bool{}
+	for _, ip := range split(prev) {
+		old[ip] = true
+	}
+	for _, ip := range split(cur) {
+		if !old[ip] {
+			add(ip)
+		}
+	}
+	return strings.Join(out, ","), sent
+}
+
+var (
+	seenMu   sync.RWMutex
+	seenIP   string
+	mismatch string // the last "seen at X, sent to Y" pair, and how often in a row
+	misses   int
+)
+
+func isIPv4(ip string) bool { p := net.ParseIP(ip); return p != nil && p.To4() != nil }
+
+// noteSeenIP keeps the address Any Call saw this check-in come from. After one check-in that slipped
+// through over IPv6 it checks in again soon; when the address keeps differing from this switch's public one
+// while it holds Any Call numbers, it warns on the System page, once per pair of addresses.
+func noteSeenIP(ctx context.Context, db *sql.DB, ip string) {
+	was := SeenIP()
+	setSeenIP(ip)
+	seen, pub := SeenIP(), PublicIP()
+	if isIPv4(was) && seen != "" && !isIPv4(seen) {
+		time.AfterFunc(30*time.Second, func() {
+			viaIPv4.CloseIdleConnections() // or the next check-in would use the same IPv6 connection
+			RecheckLicense()
+		})
+	}
+	if !addressMismatch(seen, pub) {
+		return
+	}
+	var held int
+	db.QueryRowContext(ctx, `SELECT COUNT(*) FROM dids WHERE anycall_owned=1`).Scan(&held)
+	if held == 0 {
+		return
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO system_events (severity, scope, message) VALUES ('warning', 'numbers', ?)`,
+		fmt.Sprintf("Calls to numbers bought from Any Call may be refused: Any Call sees this switch at %s, but its public address is %s. Both must be the same IPv4 address.", seen, pub)); err != nil {
+		log.Printf("anycall: system event not saved: %v", err)
+	}
+}
+
+// addressMismatch is true the second time in a row the same two different addresses are seen.
+func addressMismatch(seen, pub string) bool {
+	seenMu.Lock()
+	defer seenMu.Unlock()
+	if seen == "" || pub == "" || seen == pub {
+		mismatch, misses = "", 0
+		return false
+	}
+	if p := seen + " " + pub; p != mismatch {
+		mismatch, misses = p, 0
+	}
+	misses++
+	return misses == 2
+}
+
+func setSeenIP(ip string) {
+	p := net.ParseIP(strings.TrimSpace(ip))
+	seenMu.Lock()
+	defer seenMu.Unlock()
+	seenIP = ""
+	if p != nil {
+		seenIP = p.String()
+	}
+}
+
+// SeenIP is the address Any Call saw the last check-in come from ("" when not known). Any Call sends calls
+// for bought numbers from its trusted address only to a switch at this address.
+func SeenIP() string {
+	seenMu.RLock()
+	defer seenMu.RUnlock()
+	return seenIP
 }
 
 // BoughtNumber is Any Call's reply to a purchase.
@@ -265,7 +395,7 @@ type BoughtNumber struct {
 
 // BuyNumber buys one Any Call number with the linked key. ref makes a retry safe: Any Call charges once
 // per idempotency key.
-func BuyNumber(ctx context.Context, db *sql.DB, set map[string]string, anycallID int64, ref string) (BoughtNumber, error) {
+func BuyNumber(ctx context.Context, db dbtx, set map[string]string, anycallID int64, ref string) (BoughtNumber, error) {
 	var out BoughtNumber
 	if set["anycall_api_key"] == "" {
 		return out, fmt.Errorf("this switch is not linked to Any Call")

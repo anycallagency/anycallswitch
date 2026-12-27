@@ -109,3 +109,20 @@ body.abuse-public { min-height: 100vh; background: var(--bg); }
 .st-rv .btn.xs { display: inline-flex; gap: 6px; align-items: center; font-family: inherit; }
 .st-block.st-clip { display: block; }
 .st-file { font-size: 10px; padding: 0 5px; vertical-align: 1px; }
+
+/* STIR/SHAKEN rules on the plan page, trusted authorities */
+.st-rule .card-body > p { margin: 0 0 10px; font-size: 12.5px; }
+.st-rule .card-body > p.st-foot { margin: 10px 0 0; font-size: 11px; }
+.st-rule .srow { margin: 12px -14px 0; border-top: 1px solid var(--line); border-bottom: 0; }
+.st-rule .srow:last-child { margin-bottom: -12px; }
+.st-rule .srow-r select { max-width: 100%; }
+.st-two .st-rule .srow { flex-wrap: wrap; gap: 8px; }
+.st-two .st-rule .srow-l { flex-basis: 100%; }
+.st-two .st-rule .srow-r { max-width: 100%; }
+.drawer-body .st-two { margin-bottom: 14px; }
+.drawer-body .st-two > .card { margin-bottom: 0; }
+.st-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.srow-r .st-badges { margin: 0; justify-content: flex-end; }
+.st-why { margin: 4px 0; padding-left: 18px; }
+@media (max-width: 480px) { .st-rule .card-head { flex-wrap: wrap; } }
+.note.st-inset { margin: 12px 14px; }

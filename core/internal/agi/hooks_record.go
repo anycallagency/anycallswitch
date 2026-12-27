@@ -56,12 +56,6 @@ func (e *Engine) recordCall(ctx context.Context, s *session, acc account, unique
 	if r, err := s.exec(10*time.Second, "MixMonitor", full+",b"); err != nil || r.Code != 200 {
 		return
 	}
-	trim := func(v string, n int) string {
-		if len(v) > n {
-			return v[:n]
-		}
-		return v
-	}
 	var cust, sip any
 	if acc.custID > 0 {
 		cust = acc.custID

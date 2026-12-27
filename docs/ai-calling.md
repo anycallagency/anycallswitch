@@ -15,7 +15,7 @@ You must follow the law of every country you call: consent, calling hours, calle
 | Keep lists of people to call | **AI > Contact lists** |
 | Read what was said and what it cost | **AI > AI call log** |
 
-AI agents take part in calls made by campaigns: they speak as soon as the person answers, or after the person presses 1. An inbound number cannot be pointed at an AI agent in the number settings. For inbound destinations see [Numbers](numbers.md).
+AI agents take part in calls made by campaigns: they speak as soon as the person answers, or after the person presses 1. An inbound number cannot be pointed at an AI agent, and an [IVR](ivr.md) has no step for one. For inbound destinations see [Numbers](numbers.md).
 
 ## Choose the AI provider
 
@@ -25,9 +25,9 @@ Open **AI > AI Setup** (the page title is **AI Overview**) and go to the **AI pr
 |---|---|
 | **Any Call (uses your Any Call API key)** | Agents live in your Any Call account and use its voices. Any Call bills the AI minutes to that account. |
 | **ElevenLabs (your own key)** | You have your own ElevenLabs account. It bills you directly. This is the default choice. |
-| **Off** | In this version it does not stop agents and campaigns you already have. It does stop the job that collects finished AI calls and charges for them. Before you choose it, stop every campaign that uses an agent. |
+| **Off** | No new agents. It does not stop agents and campaigns you already have. Finished AI calls are still collected and charged. |
 
-While **Off** is chosen, finished AI calls are charged only after you choose a provider again, or when you press the fetch button in the **AI call log**. To stop customers, use the two **Customers may...** settings below.
+To stop customers, use the two **Customers may...** settings below.
 
 New agents use the provider chosen here. Agents you already have keep the provider they were made with.
 
@@ -56,9 +56,10 @@ Always save before you test. If you change the provider and press the test butto
 | **AI provider** | Who runs new agents | ElevenLabs |
 | **ElevenLabs API key** | Your key | Empty |
 | **API address** | Leave empty for the normal address | Filled in for you |
-| **Voice model (text to speech)** | Used to speak campaign messages | `eleven_multilingual_v2` |
+| **Voice model (text to speech)** | Used to speak campaign messages and the texts of [IVRs](ivr.md#texts) | `eleven_multilingual_v2` |
 | **Default AI model for agents** | Used when an agent has no model of its own | `gpt-4o-mini` |
-| **Default voice** | Used when an agent or message has no voice of its own. Without it, an agent uses the provider's voice, but a campaign message is refused with "Pick a voice for the message." | Empty |
+| **Default voice** | Used when an agent or message has no voice of its own. Without it, an agent uses the provider's voice, but a campaign message is refused with "Pick a voice for the message." The texts of IVRs always use this voice, and it must be one from ElevenLabs | Empty |
+| **IVR texts read out a day (characters)** | The most characters of new [IVR](ivr.md#texts) texts that are read for all customers together in 24 hours. They are billed on your ElevenLabs account. 0 for none | 100,000 |
 | **ElevenLabs SIP address** | Where calls to ElevenLabs agents are sent | Filled in for you |
 | **AI sell price / min ($)** | Starting price for new agents, for customers without an AI plan | |
 | **AI cost / min ($)** | What your AI provider charges you. Starting cost for new agents, used for margin figures | |
@@ -78,7 +79,7 @@ The tiles show AI calls, minutes, live calls, today, revenue, provider cost and 
 
 | Counter | If it is not 0 |
 |---|---|
-| **finished calls not billed yet** | Wait a few minutes. Finished calls are billed every 5 minutes, unless the provider is set to **Off**. |
+| **finished calls not billed yet** | Wait a few minutes. Finished calls are billed every 5 minutes. |
 | **calls stuck in progress** | The provider has not reported the end of a call. |
 | **agents with a sync error** | Open **AI agents** and send the agent to the provider again. |
 
@@ -96,7 +97,7 @@ An agent is a voice with a greeting and a set of instructions.
 |---|---|
 | **Agent name** | Up to 80 characters |
 | **Owner (billed account)** | Required. The customer who pays for its minutes |
-| **Enabled** | Only enabled agents can be picked in a campaign. Disabling an agent does not stop a campaign that already uses it. Pause that campaign |
+| **Enabled** | Only enabled agents take campaign calls. If you disable an agent, campaigns that use it pause before the next call. Calls in progress finish |
 | **Voice** | Pick a voice, then click **Preview** to listen |
 | **Language** | 32 languages |
 | **AI model** | ElevenLabs agents only |
@@ -164,7 +165,18 @@ Three separate charges can appear for one campaign call:
 | Phone minutes | Like any other call of the campaign's SIP account, at its plan's rates. See [Price calculation](price-calculation.md) |
 | Campaign fee | Once per number, on the first attempt, if a fee is set |
 
-AI minutes are charged **after** the call ends, because the length comes from the provider. A long call can therefore take a prepaid balance below zero. Set a sensible **Max call length** and a limit on concurrent calls in the plan.
+AI minutes are charged a few minutes **after** the call ends, because the length comes from the provider. So that the money is still there, the switch holds it first:
+
+- A campaign dials a number only if the customer can pay for the first AI minute and the phone call with it.
+- Before the agent answers, the switch works out how many minutes the customer can pay for, next to the phone call and all other live calls. It holds the price of those minutes, up to **Max call length**, and ends the AI call 3 seconds before the last paid minute is over.
+- When the call ends, only the used minutes and one spare minute stay held, until the charge is posted. The charge is never higher than the money held.
+- Held money cannot be spent on anything else: buying a number or an eSIM, sending texts and AI plan fees see only the rest of the balance.
+- If other calls hold the balance, the campaign waits. If the balance itself is used up, the campaign pauses.
+- If the provider never reports a call, the money is free again about an hour after the call, or after a day when the provider's log cannot be read. The call is then not charged.
+
+A prepaid balance does not go below zero because of campaign AI minutes, and a postpaid balance stays within the credit limit. A long **Max call length** holds much money: with 10 minutes at $0.10, each live call holds up to $1.00. Lower it if customers with small balances need many calls at once.
+
+Calls that reach an agent without this switch, for example a test on the provider's own website, are charged in full afterwards.
 
 ## P1 Campaigns
 
@@ -194,6 +206,8 @@ Test first with a campaign that calls only your own phone.
 | **Message text** | Up to 1,000 characters. Say what keys 1 and 9 do |
 | **Recording (WAV)** | Up to 8 MB and 120 seconds. PCM, mu-law or A-law |
 | **Then** (on key 1) | **Transfer to a phone number**, **Ring one of the owner's SIP accounts**, **Connect to an AI agent**, or **Nothing (thank and hang up)** |
+
+This is not the [IVR](ivr.md) of an incoming number. It has its own message and keys.
 
 Text to speech always needs a saved ElevenLabs key, also when Any Call is your AI provider. If you have no such key, upload a recording. In an opened campaign, **Preview voice** plays the message and **Make the voice again** records it anew.
 
@@ -247,6 +261,9 @@ Open a campaign to see each number. **Export all (CSV)**, **Export answered** an
 | "The SIP account (or its customer) is not active." | Activate the SIP account and the customer |
 | "Not enough balance. Top up, then start the campaign." | Refill the owner's balance |
 | "Not enough balance. Top up, then start the campaign again." | The campaign paused itself. Refill, then click **Resume** |
+| "Waiting: the balance is held for calls in progress." | Normal with a small balance. Dialling goes on when those calls end. Top up to call more at once |
+| "The AI agent is switched off..." | Enable the agent, then click **Resume** |
+| "Not enough money for an AI minute." on a number | The money ran out between dialling and answering. Top up |
 | "Waiting for calling hours." | Normal. It continues when the hours begin |
 | "Waiting: the Any Call API key is not active..." | Check **System > Settings > Default provider** |
 | Many failed calls | Open **Reports > Failed Calls**. See [Problems with calls](troubleshooting-calls.md) |

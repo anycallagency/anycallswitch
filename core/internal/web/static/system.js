@@ -998,6 +998,7 @@ async function pageRecordings(root) {
   const retLabel = (n) => (Number(n) === 0 ? "forever" : `${n} days`);
   const ret = async (days) => { await run(() => api("PUT", "system/settings/recordings", { recording_keep_days: String(days) }), `Retention set to ${retLabel(days)}.`); again(); };
   const custom = h("input", { type: "number", min: 0, max: 3650, placeholder: "days", class: "sys-num", "aria-label": "Exact number of days" });
+  const vmDays = h("input", { type: "number", min: 0, max: 3650, value: info.voicemail_keep_days || 0, class: "sys-num", "aria-label": "Days voicemail messages are kept" });
   const warnPct = h("input", { type: "number", min: 50, max: 99, value: info.warn_pct, class: "sys-num", "aria-label": "Warning at percent" });
   const critPct = h("input", { type: "number", min: 50, max: 99, value: info.crit_pct, class: "sys-num", "aria-label": "Critical at percent" });
   // delete by date: preview first, then the button shows how many go
@@ -1044,7 +1045,12 @@ async function pageRecordings(root) {
           if (custom.value === "" || !Number.isInteger(n) || n < 0 || n > 3650) return toast("Enter a whole number of days between 0 and 3650. 0 keeps recordings forever.", true);
           await ret(n);
         }) }, "Set retention")),
-        h("small", { class: "muted" }, "0 – 3650. 0 keeps everything forever."))),
+        h("small", { class: "muted" }, "0 – 3650. 0 keeps everything forever."),
+        h("div", { class: "toolbar sys-gap" }, h("span", { class: "muted small" }, "Voicemail messages of IVRs, in days"), vmDays, h("button", { class: "btn xs", type: "button", disabled: !edit, onclick: busy(async () => {
+          const n = Number(vmDays.value);
+          if (vmDays.value === "" || !Number.isInteger(n) || n < 0 || n > 3650) return toast("Enter a whole number of days between 0 and 3650. 0 keeps messages forever.", true);
+          await run(() => api("PUT", "system/settings/recordings", { voicemail_keep_days: String(n) }), `Voicemail messages are kept ${retLabel(n)}.`); again();
+        }) }, "Save")))),
       sysCard("Disk thresholds", "When the disk holding the recordings is this full, a System Event is written (critical ones also go to Telegram).", h("div", {},
         h("div", { class: "toolbar" }, h("span", { class: "muted small" }, "Warning at"), warnPct, h("span", { class: "muted small" }, "%"), h("span", { class: "muted small" }, "Critical at"), critPct, h("span", { class: "muted small" }, "%"),
           h("button", { class: "btn xs", type: "button", disabled: !edit, onclick: busy(async () => {

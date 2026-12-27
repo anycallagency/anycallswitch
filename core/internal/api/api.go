@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,13 +48,21 @@ type API struct {
 	lim       *limiter
 	portalLim *limiter
 	dummyHash []byte
+
+	stirDay stirDay // counts for the STIR/SHAKEN pages (stir_plan.go)
+
+	voices     sync.Map      // customer id -> *voiceGate (ivr_audio.go)
+	stockTurns sync.Map      // customer id -> chan struct{} (readStock in ivr.go)
+	uploads    sync.Map      // customer id -> bool, a sound file is on its way (readWAV in ivr_audio.go)
+	wavReads   chan struct{} // sound files read at the same time
+	wavTurn    chan struct{} // one sound file at a time is converted
 }
 
 func New(db *sql.DB, eng *agi.Engine, version string) *API {
 	h, _ := bcrypt.GenerateFromPassword([]byte("timing-equaliser"), 12)
 	return &API{DB: db, Engine: eng, Version: version, dummyHash: h,
 		lim: &limiter{hits: map[string][]time.Time{}}, portalLim: &limiter{hits: map[string][]time.Time{}},
-		StripeAPI: "https://api.stripe.com"}
+		StripeAPI: "https://api.stripe.com", wavReads: make(chan struct{}, 2), wavTurn: make(chan struct{}, 1)}
 }
 
 // ---------------------------------------------------------------- helpers
@@ -211,6 +220,7 @@ func (a *API) resources() []*resource {
 				}
 				return pjsip.SyncCustomer(ctx, a.DB, id) // suspending takes every line off Asterisk at once
 			},
+			Delete:    a.removeCustomer,
 			OnDeleted: func(ctx context.Context, _ map[string]any) error { return pjsip.Prune(ctx, a.DB) },
 		},
 		{Path: "sip-accounts", Table: "sip_accounts", Screen: "sip", HasCreated: true, CustCol: "customer_id", Import: true, Batch: true,
@@ -219,7 +229,7 @@ func (a *API) resources() []*resource {
 				{Name: "customer_id", Kind: kInt, Required: true, Filter: true},
 				{Name: "username", Kind: kStr, Required: true, Max: 40},
 				{Name: "alias", Kind: kStr, Max: 20},
-				{Name: "secret", Kind: kStr, Max: 64},
+				{Name: "secret", Kind: kStr, Max: 64, EditOnly: true},
 				{Name: "auth_type", Kind: kEnum, Enum: []string{"password", "ip"}, Filter: true},
 				{Name: "ip_allow", Kind: kStr, Max: 255},
 				{Name: "callerid", Kind: kStr, Max: 40},
@@ -247,6 +257,9 @@ func (a *API) resources() []*resource {
 				}
 				if s, ok := v["tech_prefix"].(string); ok && s != "" && !reDigits.MatchString(s) {
 					return badInput("Tech prefix must be digits only.")
+				}
+				if s, ok := v["secret"].(string); ok && s == "" && id > 0 {
+					delete(v, "secret") // an empty box keeps the stored password
 				}
 				if s, ok := v["secret"].(string); ok && s != "" && len(s) < 8 {
 					return badInput("Use at least 8 characters for the SIP password.")
@@ -284,7 +297,7 @@ func (a *API) resources() []*resource {
 				{Name: "transport", Kind: kEnum, Enum: []string{"udp", "tcp"}},
 				{Name: "inbound_ips", Kind: kStr, Max: 500},
 				{Name: "username", Kind: kStr, Max: 80},
-				{Name: "secret", Kind: kStr, Max: 128},
+				{Name: "secret", Kind: kStr, Max: 128, EditOnly: true},
 				{Name: "from_user", Kind: kStr, Max: 80},
 				{Name: "from_domain", Kind: kStr, Max: 255},
 				{Name: "register", Kind: kBool},
@@ -301,6 +314,12 @@ func (a *API) resources() []*resource {
 				{Name: "status", Kind: kEnum, Enum: []string{"active", "disabled"}, Filter: true},
 			},
 			Check: func(ctx context.Context, r *http.Request, id int64, v map[string]any) error {
+				if s, ok := v["secret"].(string); ok && s == "" && id > 0 {
+					// an empty box keeps the stored password; a trunk that loses its username loses the password too
+					if u, set := v["username"].(string); !set || u != "" {
+						delete(v, "secret")
+					}
+				}
 				if h, ok := v["host"].(string); ok && strings.ContainsAny(h, " ;,@<>\"") {
 					return badInput("Host must be a hostname or IP address only.")
 				}
@@ -343,8 +362,18 @@ func (a *API) resources() []*resource {
 				{Name: "geo_unknown", Kind: kEnum, Enum: []string{"allow", "block"}},
 				{Name: "stir_mode", Kind: kEnum, Enum: []string{"switch", "off"}},
 				{Name: "stir_max", Kind: kEnum, Enum: []string{"none", "A", "B", "C"}},
+				{Name: "stir_min", Kind: kEnum, Enum: []string{"A", "B", "C"}},
+				{Name: "stir_require_ab", Kind: kBool},
+				{Name: "stir_verify", Kind: kBool},
+				{Name: "stir_verify_action", Kind: kEnum, Enum: []string{"none", "sip403", "sip503"}},
 				{Name: "surcharge_annex_id", Kind: kInt, ReadOnly: true},
-			}, Check: digitsOnly("tech_prefix")},
+			},
+			Check: func(ctx context.Context, r *http.Request, id int64, v map[string]any) error {
+				if err := a.checkPlanStir(ctx, id, v); err != nil {
+					return err
+				}
+				return digitsOnly("tech_prefix")(ctx, r, id, v)
+			}},
 		// plan page → Prefix routing / Caller ID routing tabs (migration 150)
 		{Path: "plan-routes", Table: "plan_routes", Screen: "plans", HasCreated: true, Batch: true, Search: []string{"prefix", "description"}, Order: "match_on, prefix",
 			Fields: []field{
@@ -447,7 +476,7 @@ func (a *API) resources() []*resource {
 			Check: a.checkPaymentMethod},
 		{Path: "vouchers", Table: "vouchers", Screen: "billing", HasCreated: true, Batch: true, Search: []string{"code", "tag"},
 			Fields: []field{
-				{Name: "code", Kind: kStr, ReadOnly: true},
+				{Name: "code", Kind: kStr, ReadOnly: true, EditOnly: true}, // whoever has the code has the money
 				{Name: "amount", Kind: kMoney, ReadOnly: true},
 				{Name: "rate_plan_id", Kind: kInt},
 				{Name: "tag", Kind: kStr, Max: 80, Filter: true},
@@ -576,6 +605,8 @@ func (a *API) Handler(panel fs.FS) http.Handler {
 	// customers and money
 	mux.HandleFunc("POST /api/customers/bulk", g("customers", a.bulkCustomers))
 	mux.HandleFunc("POST /api/customers/{id}/topup", g("billing", a.topup))
+	mux.HandleFunc("GET /api/deleted-customers", g("customers", a.deletedCustomers))
+	mux.HandleFunc("POST /api/deleted-customers/{id}/erase", g("customers", a.deletedCustomerErase))
 	mux.HandleFunc("GET /api/customers/{id}/ledger", g("customers", a.ledger))
 	mux.HandleFunc("POST /api/customers/{id}/portal", g("customers", a.setPortal))
 	mux.HandleFunc("POST /api/customers/{id}/login-as", g("customers", a.portalLoginAs))
@@ -622,10 +653,11 @@ func (a *API) Handler(panel fs.FS) http.Handler {
 	mux.HandleFunc("PUT /api/email-templates/{k}", g("settings", a.putTemplate))
 	mux.HandleFunc("GET /api/notifications", g("settings", a.notifications))
 	mux.HandleFunc("POST /api/alarms/{id}/check", g("settings", a.alarmCheck))
-	mux.HandleFunc("GET /api/backups", g("settings", a.backupList))
-	mux.HandleFunc("POST /api/backups", g("settings", a.backupCreate))
-	mux.HandleFunc("GET /api/backups/{name}", g("settings", a.backupDownload))
-	mux.HandleFunc("DELETE /api/backups/{name}", g("settings", a.backupDelete))
+	// a backup is the whole database, secrets included: signed-in staff who may edit settings, never an API key
+	mux.HandleFunc("GET /api/backups", g("settings", a.staffEditor("settings", a.backupList)))
+	mux.HandleFunc("POST /api/backups", g("settings", a.staffEditor("settings", a.backupCreate)))
+	mux.HandleFunc("GET /api/backups/{name}", g("settings", a.staffEditor("settings", a.backupDownload)))
+	mux.HandleFunc("DELETE /api/backups/{name}", g("settings", a.staffEditor("settings", a.backupDelete)))
 	mux.HandleFunc("GET /api/security/blocked", g("settings", a.blockedList))
 	mux.HandleFunc("POST /api/security/unban", g("settings", a.unban))
 	mux.HandleFunc("POST /api/security/ban", g("settings", a.ban))

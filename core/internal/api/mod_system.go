@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/mail"
 	"path/filepath"
@@ -58,7 +59,7 @@ var sysGroups = map[string]sysGroup{
 		"smtp_security": "security", "smtp_from": "from", "mail_reply_to": "email"}},
 	"telegram": {"system", map[string]string{"telegram_bot_token": "secret", "telegram_admin_chat": "chat",
 		"telegram_alert_tickets": "bool", "telegram_alert_customers": "bool", "telegram_alert_events": "bool"}},
-	"recordings": {"system", map[string]string{"recording_enabled": "bool", "recording_keep_days": "days", "recording_disk_warn_pct": "pct", "recording_disk_crit_pct": "pct"}},
+	"recordings": {"system", map[string]string{"recording_enabled": "bool", "recording_keep_days": "days", "voicemail_keep_days": "days", "recording_disk_warn_pct": "pct", "recording_disk_crit_pct": "pct"}},
 	"promotions": {"system", map[string]string{"signup_bonus": "money"}},
 	"tickets":    {"support", map[string]string{"ticket_autoclose_days": "days", "support_email": "email"}},
 	"leads":      {"system", map[string]string{"lead_send_per_tick": "count", "lead_send_delay_ms": "ms", "lead_signup_url": "url", "lead_paused": "bool"}},
@@ -312,7 +313,9 @@ func (a *API) sysEvent(ctx context.Context, severity, scope, msg string) {
 	if a.DB == nil {
 		return
 	}
-	a.DB.ExecContext(context.WithoutCancel(ctx), `INSERT INTO system_events (severity, scope, message) VALUES (?,?,?)`, severity, trimTo(scope, 40), trimTo(msg, 500))
+	if _, err := a.DB.ExecContext(context.WithoutCancel(ctx), `INSERT INTO system_events (severity, scope, message) VALUES (?,?,?)`, severity, trimTo(scope, 40), trimTo(msg, 500)); err != nil {
+		log.Printf("system event not saved (%v): %s: %s", err, scope, msg)
+	}
 	if severity == "critical" {
 		a.sysAlert("events", "Critical: "+msg)
 	}

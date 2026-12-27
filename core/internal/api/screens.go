@@ -15,6 +15,7 @@ import (
 
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/store"
+	"anycall-switch/internal/text"
 )
 
 // ---------------------------------------------------------------- routing
@@ -628,12 +629,7 @@ func isDigits(s string) bool {
 	return true
 }
 
-func trimTo(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
+func trimTo(s string, n int) string { return text.Cut(s, n) }
 
 func orZero(s string) string {
 	if s == "" {

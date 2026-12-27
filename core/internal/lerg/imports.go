@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"anycall-switch/internal/money"
+	"anycall-switch/internal/text"
 )
 
 // ChunkRows is how many file rows one chunk holds (and one database transaction writes).
@@ -328,11 +329,7 @@ func hasAny(m map[string]int, names ...string) bool {
 }
 
 func raw(rec []string) string {
-	s := strings.Join(rec, ",")
-	if len(s) > 1000 {
-		s = s[:1000]
-	}
-	return s
+	return text.Cut(strings.Join(rec, ","), 1000)
 }
 
 // keyOf is the natural key of a row without the target column.
@@ -485,12 +482,7 @@ func Refuse(ctx context.Context, db *sql.DB, kind, fileName, mode, by string, t 
 	return id, tx.Commit()
 }
 
-func trim(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
+func trim(s string, n int) string { return text.Cut(s, n) }
 
 // ---------------------------------------------------------------- processing
 

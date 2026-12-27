@@ -49,12 +49,12 @@ This works for every customer of the switch, not only for those you choose. It a
 | **Jurisdiction** | Allow or block states and provinces |
 | **Prefix routing** | Send some prefixes to another trunk group |
 | **Caller ID routing** | Send calls with some caller IDs to another trunk group |
-| **STIR/SHAKEN** | Signing for this plan |
+| **STIR/SHAKEN** | Signing for this plan, which caller IDs it accepts, and the check of incoming calls. See [STIR/SHAKEN](stir-shaken.md#rules-for-one-plan) |
 | **Customers** | Who uses the plan |
 
 ### Test a call
 
-On **Overview**, enter a number and optionally a caller ID, and click **Check**. The answer is **Routes**, **Refused: jurisdiction**, **Refused: no price** or **Cannot route**. Nothing is dialled. The test does not look at a customer's own prices, balance or security lists.
+On **Overview**, enter a number and optionally a caller ID, and click **Check**. The answer is **Routes**, **Refused: jurisdiction**, **Refused: no price** or **Cannot route**. Nothing is dialled. The test does not look at a customer's own prices, balance or security lists, or at **Require A/B attestation**.
 
 ### Selling prices
 

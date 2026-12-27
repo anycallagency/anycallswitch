@@ -67,7 +67,7 @@ Restart the panel and the call engine:
 systemctl restart anycall-switch
 ```
 
-New calls fail while it restarts, which normally takes a few seconds. Calls that are in progress at that moment get no call record and are not charged, so restart when it is quiet. Restarting `asterisk` cuts every call in progress.
+New calls fail while it restarts, which normally takes a few seconds. Calls that are in progress go on. They still get one record and one charge, also when they end while the program is down. The record then says "The switch restarted during this call." Restarting `asterisk` cuts every call in progress. Those calls are recorded and charged for the time they lasted.
 
 ## Logs
 
@@ -107,6 +107,7 @@ Settings to leave alone:
 | `ANYCALL_AGI_LISTEN`, `ANYCALL_AMI`, `ANYCALL_AMI_USER` | The connection to Asterisk. A wrong value stops all calls |
 | `ANYCALL_FAIL2BAN` | How the panel reads and changes blocked addresses. A wrong value makes **Blocked IPs** stop working |
 | `ANYCALL_DATA_DIR` | The folder for uploads, recordings and backups. The service may only write to the folder set at install |
+| `ANYCALL_VOICEMAIL_DIR` | The folder in which Asterisk records voicemail messages. The switch and Asterisk must both be able to write there. Not in the file after installation |
 | `ANYCALL_DB_DSN`, `ANYCALL_AMI_SECRET` | Passwords. Never share or publish them |
 
 ### If the server gets a new IP address
@@ -165,6 +166,8 @@ Some lines on this page can look bad although everything works. See [Panel probl
 |---|---|
 | `/etc/anycall-switch` | Configuration and certificates |
 | `/var/lib/anycall-switch` | Uploads, recordings and daily backups |
+| `/var/spool/anycall-switch/voicemail` | Voicemail messages for a short time, until the switch puts them into the database |
+| `/var/lib/asterisk/moh` | Music for [IVR queues](ivr.md#music-in-the-queue) |
 | `/var/backups/anycall-switch` | Copies made by the updater |
 | `/etc/asterisk` | Asterisk configuration. Replaced by updates |
 

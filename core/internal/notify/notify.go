@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"anycall-switch/internal/store"
+	"anycall-switch/internal/text"
 )
 
 type Sender struct {
@@ -41,13 +42,9 @@ func (s *Sender) log(ctx context.Context, channel, to, subject string, err error
 	status, msg := "sent", ""
 	if err != nil {
 		status, msg = "failed", err.Error()
-		if len(msg) > 255 {
-			msg = msg[:255]
-		}
+		msg = text.Cut(msg, 255)
 	}
-	if len(subject) > 200 {
-		subject = subject[:200]
-	}
+	subject = text.Cut(subject, 200)
 	s.DB.ExecContext(context.Background(), `INSERT INTO notifications (channel, recipient, subject, status, error) VALUES (?,?,?,?,?)`,
 		channel, to, subject, status, msg)
 }

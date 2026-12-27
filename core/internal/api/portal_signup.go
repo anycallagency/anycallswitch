@@ -231,7 +231,7 @@ func (a *API) portalSignup(w http.ResponseWriter, r *http.Request) {
 	}
 	a.startingCredit(ctx, id)
 	a.audit(r, nil, "portal_signup", trimTo(email, 120), fmt.Sprintf("customer %d, username %s", id, username))
-	a.sysEvent(ctx, "info", "customers", fmt.Sprintf("New customer signed up on the portal: %s (%s, %s)", name, username, email))
+	a.sysEvent(ctx, "info", "customers", fmt.Sprintf("New customer signed up on the portal: customer #%d", id))
 	if err := a.portalStartSession(w, r, id); err != nil {
 		serverError(w, err)
 		return
@@ -294,9 +294,12 @@ func (a *API) signupInsert(ctx context.Context, in signupRow) (int64, string, er
 
 // portalStartSession signs the customer in: a new session row and its cookie.
 func (a *API) portalStartSession(w http.ResponseWriter, r *http.Request, id int64) error {
-	token := newToken()
+	token, agent := newToken(), r.UserAgent()
+	if strings.HasPrefix(agent, staffAgent) { // only portalLoginAs makes staff sessions
+		agent = "Browser " + agent
+	}
 	if _, err := a.DB.ExecContext(r.Context(), `INSERT INTO portal_sessions (token_hash, customer_id, ip, user_agent, last_seen, expires_at) VALUES (?,?,?,?,UTC_TIMESTAMP(),?)`,
-		hashToken(token), id, clientIP(r), trimTo(r.UserAgent(), 200), time.Now().UTC().Add(sessionTTL)); err != nil {
+		hashToken(token), id, clientIP(r), trimTo(agent, 200), time.Now().UTC().Add(sessionTTL)); err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{Name: portalCookie, Value: token, Path: "/", HttpOnly: true, Secure: isHTTPS(r),

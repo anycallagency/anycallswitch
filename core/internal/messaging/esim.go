@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"rsc.io/qr"
+
+	"anycall-switch/internal/dialer"
 )
 
 // Buy charges the customer and gets an eSIM for the package. Manual stock is handed out at
@@ -58,11 +60,16 @@ func Buy(ctx context.Context, db *sql.DB, custID, packageID int64, by string) (i
 		if _, err := tx.ExecContext(ctx, `UPDATE esim_orders SET status='ready', iccid=?, lpa=?, ready_at=UTC_TIMESTAMP() WHERE id=?`, iccid, lpa, oid); err != nil {
 			return 0, err
 		}
-		return oid, tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
+		dialer.Posted(custID, price)
+		return oid, nil
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	dialer.Posted(custID, price)
 	order(ctx, db, oid, provID, code)
 	return oid, nil
 }
@@ -153,8 +160,8 @@ func Refund(ctx context.Context, db *sql.DB, oid int64, why, by, status string) 
 	if st == "refunded" || st == "failed" {
 		return UserError("This order was already refunded.")
 	}
-	if _, err := credit(ctx, tx, cust, dec(priceRaw), "esim", refundNote(fmt.Sprintf("Refund: eSIM order #%d", oid), staffReason(why, status)), by); err != nil {
-		return err
+	if _, err := credit(ctx, tx, cust, dec(priceRaw), "esim", refundNote(fmt.Sprintf("Refund: eSIM order #%d", oid), staffReason(why, status)), by); err != nil && (err != ErrNoCustomer || status != "failed") {
+		return err // an order that fails for a deleted customer is closed without a refund
 	}
 	tx.ExecContext(ctx, `UPDATE esim_orders SET status=?, error=?, refund_reason=? WHERE id=?`, status, trim(why, 255), trim(staffReason(why, status), 200), oid)
 	tx.ExecContext(ctx, `UPDATE esim_stock SET status='void' WHERE order_id=?`, oid)

@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 )
 
@@ -197,7 +198,10 @@ func (r *Runner) billNumber(ctx context.Context, id int64, now time.Time) error 
 		cr, _ := money.Parse(creditRaw)
 		avail += cr
 	}
-	if price > 0 && avail < price {
+	if price > 0 && avail >= price && avail-dialer.Held(custID.Int64) < price && now.Sub(due.Time) < 48*time.Hour {
+		return nil // calls in progress hold the money: try again next minute, the number keeps working
+	}
+	if price > 0 && avail-dialer.Held(custID.Int64) < price {
 		if status == "suspended" {
 			return nil // still no money; try again next minute
 		}
@@ -242,5 +246,9 @@ func (r *Runner) billNumber(ctx context.Context, id int64, now time.Time) error 
 		tx.ExecContext(ctx, `INSERT IGNORE INTO did_orders (did_id, number, customer_id, action, period, note, created_by)
 			VALUES (?,?,?,'resume',?,'Paid: the number works again.','billing')`, id, number, custID.Int64, period)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	dialer.Posted(custID.Int64, price)
+	return nil
 }

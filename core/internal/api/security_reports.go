@@ -13,6 +13,8 @@ import (
 
 // blockedBySQL names the rule that refused a BLOCKED call, read back from the reason the engine wrote.
 const blockedBySQL = `CASE
+	WHEN d.reason LIKE 'Signature check failed:%' THEN 'stir_verification'
+	WHEN d.reason LIKE 'Caller ID % is not registered at attestation A or B%' THEN 'stir_attestation'
 	WHEN d.reason LIKE '%Caller ID Blocklist%' THEN 'callerid_blocklist'
 	WHEN d.reason LIKE '%Caller ID Allowlist%' THEN 'callerid_allowlist'
 	WHEN d.reason LIKE '%Calling Number Blocklist%' THEN 'calling_number_blocklist'
@@ -65,8 +67,8 @@ func cdrFilter(w http.ResponseWriter, r *http.Request) (cdrView, bool) {
 
 func (v cdrView) sql() string { return strings.Join(v.where, " AND ") }
 
-const cdrViewSelect = `SELECT d.id, d.uniqueid, d.started_at, d.src, d.dst, d.direction, d.duration, d.billsec, d.disposition, d.sip_code,
-	d.hangup_cause, d.reason, COALESCE(c.name,''), COALESCE(s.username,''), COALESCE(k.name,''), COALESCE(p.name,''), d.attempts, ` + blockedBySQL + `,
+var cdrViewSelect = `SELECT d.id, d.uniqueid, d.started_at, d.src, d.dst, d.direction, d.duration, d.billsec, d.disposition, d.sip_code,
+	d.hangup_cause, d.reason, ` + custNameSQL("c", "d.customer_id") + `, COALESCE(s.username,''), COALESCE(k.name,''), COALESCE(p.name,''), d.attempts, ` + blockedBySQL + `,
 	(SELECT MAX(sl.attest) FROM stir_sign_log sl WHERE sl.uniqueid=d.uniqueid AND sl.signed=1)
 	FROM cdrs d LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN sip_accounts s ON s.id=d.sip_account_id
 	LEFT JOIN carriers k ON k.id=d.carrier_id LEFT JOIN rate_plans p ON p.id=d.rate_plan_id WHERE `
@@ -220,7 +222,7 @@ func (a *API) cdrBlocked(w http.ResponseWriter, r *http.Request) {
 	var topHits int64
 	a.DB.QueryRowContext(r.Context(), `SELECT `+blockedBySQL+` b, COUNT(*) n FROM cdrs d WHERE `+v.sql()+` GROUP BY b ORDER BY n DESC LIMIT 1`, v.args...).Scan(&topRule, &topHits)
 	byF, okB := rsMulti(w, r, "blocked_by", "rule", rsEnum("callerid_blocklist", "callerid_allowlist", "calling_number_blocklist",
-		"npanxx_blocklist", "npanxx_allowlist", "callerid_pool_empty", "customer_number_rule", "account_expired", "number_suspended", "other"))
+		"npanxx_blocklist", "npanxx_allowlist", "callerid_pool_empty", "customer_number_rule", "account_expired", "number_suspended", "stir_attestation", "stir_verification", "other"))
 	if !okB {
 		return
 	}

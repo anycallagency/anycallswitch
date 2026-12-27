@@ -156,7 +156,7 @@ To make sure that fail2ban never bans an address, set it on the server:
 
 Add only addresses you control, for example your office. A guessed password from such an address is never blocked.
 
-The addresses from which Any Call sends calls for your numbers are allowed by the switch by itself.
+The addresses from which Any Call sends calls for your numbers are allowed by the switch by itself, and a ban on them is lifted.
 
 ## You are locked out
 

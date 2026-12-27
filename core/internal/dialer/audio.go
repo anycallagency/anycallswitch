@@ -134,51 +134,41 @@ func NormalizeWAV(in []byte) ([]byte, int, error) {
 	if n/int(rate) > MaxAudioSeconds {
 		return nil, 0, errors.New("The message is too long. Keep it under 2 minutes.")
 	}
-	mono := make([]float64, n)
-	for i := 0; i < n; i++ {
+	// read while it is converted: a copy of the whole file as numbers would need many times its size in memory
+	mono := func(i int) float64 {
 		var sum float64
 		for c := 0; c < int(channels); c++ {
 			off := i*frame + c*width
 			sum += sample(data[off : off+width])
 		}
-		mono[i] = sum / float64(channels)
+		return sum / float64(channels)
 	}
-	out := resample(mono, int(rate), 8000)
-	pcm := make([]int16, len(out))
-	for i, v := range out {
-		pcm[i] = int16(max(-32768, min(32767, math.Round(v))))
-	}
+	pcm := resample(mono, n, int(rate), 8000)
 	return pcmWAV(pcm), (len(pcm) + 7999) / 8000, nil
 }
 
-// resample changes the sample rate: averaging when going down (a simple low-pass), linear steps when going up.
-func resample(in []float64, from, to int) []float64 {
-	if from == to {
-		return in
-	}
+// resample changes the sample rate of the n samples at gives: averaging when going down (a simple low-pass),
+// linear steps when going up.
+func resample(at func(i int) float64, n, from, to int) []int16 {
 	ratio := float64(from) / float64(to)
-	n := int(float64(len(in)) / ratio)
-	out := make([]float64, n)
+	out := make([]int16, int(float64(n)/ratio))
 	for i := range out {
 		start := float64(i) * ratio
+		var v float64
 		if ratio > 1 {
-			a, b := int(start), int(start+ratio)
-			if b > len(in) {
-				b = len(in)
+			a, b := int(start), min(int(start+ratio), n)
+			for j := a; j < b; j++ {
+				v += at(j)
 			}
-			var sum float64
-			for _, v := range in[a:b] {
-				sum += v
+			v /= float64(max(b-a, 1))
+		} else {
+			j := int(start)
+			f := start - float64(j)
+			if v = at(j); f > 0 {
+				v = v*(1-f) + at(min(j+1, n-1))*f
 			}
-			if b > a {
-				out[i] = sum / float64(b-a)
-			}
-			continue
 		}
-		j := int(start)
-		f := start - float64(j)
-		next := in[min(j+1, len(in)-1)]
-		out[i] = in[j]*(1-f) + next*f
+		out[i] = int16(max(-32768, min(32767, math.Round(v))))
 	}
 	return out
 }

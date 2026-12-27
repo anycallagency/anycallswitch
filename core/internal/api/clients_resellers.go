@@ -13,7 +13,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"anycall-switch/internal/money"
-	"anycall-switch/internal/pjsip"
 )
 
 // Admin › Resellers: businesses that resell calls under their own brand. Each has
@@ -280,7 +279,7 @@ func (a *API) resellerGet(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Reseller not found.")
 		return
 	}
-	factor := a.refillFactor(ctx, row["refill_factor"])
+	factor := refillFactor(ctx, a.DB, row["refill_factor"])
 	room, limit, unlimited := cliRefillRoom(factor, cliMoney(row["total_funded"]), cliMoney(row["refilled_total"]))
 	row["refill"] = map[string]any{"factor": factor, "limit": limit.String(), "room": room.String(), "unlimited": unlimited,
 		"default": row["refill_factor"] == nil}
@@ -418,17 +417,17 @@ func (a *API) resellerDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	var exists, charges, topups, cdrs int
+	var exists, charges, wallet, cdrs int
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM resellers WHERE id=?`, id).Scan(&exists)
 	if exists == 0 {
 		fail(w, http.StatusNotFound, "Reseller not found.")
 		return
 	}
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reseller_charges WHERE reseller_id=?`, id).Scan(&charges)
-	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reseller_ledger WHERE reseller_id=? AND kind='topup'`, id).Scan(&topups)
+	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reseller_ledger WHERE reseller_id=?`, id).Scan(&wallet)
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM cdrs WHERE customer_id IN (SELECT id FROM customers WHERE reseller_id=?)`, id).Scan(&cdrs)
-	if charges+topups+cdrs > 0 {
-		fail(w, http.StatusConflict, "This reseller has call history or paid top-ups, so it cannot be deleted. Close the account instead: history is kept.")
+	if charges+wallet+cdrs > 0 {
+		fail(w, http.StatusConflict, "This reseller has call or money history, so it cannot be deleted. Close the account instead: history is kept.")
 		return
 	}
 	tx, err := a.DB.BeginTx(ctx, nil)
@@ -437,8 +436,25 @@ func (a *API) resellerDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var custs []int64
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM customers WHERE reseller_id=?`, id)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	for rows.Next() {
+		var c int64
+		rows.Scan(&c)
+		custs = append(custs, c)
+	}
+	rows.Close()
+	for _, c := range custs {
+		if err := deleteCustomer(ctx, tx, c, currentUser(r).Username, false); err != nil {
+			dbError(w, err)
+			return
+		}
+	}
 	for _, q := range []string{
-		`DELETE FROM customers WHERE reseller_id=?`,
 		`DELETE rp FROM rate_plans rp JOIN reseller_plans x ON x.rate_plan_id=rp.id WHERE x.reseller_id=?`,
 		`DELETE FROM resellers WHERE id=?`,
 	} {
@@ -451,7 +467,10 @@ func (a *API) resellerDelete(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	pjsip.Prune(ctx, a.DB)
+	if err := a.customersGone(ctx, custs...); err != nil {
+		serverError(w, err)
+		return
+	}
 	a.audit(r, currentUser(r), "reseller_delete", fmt.Sprintf("reseller #%d", id), "")
 	ok(w, map[string]bool{"ok": true})
 }
@@ -519,9 +538,18 @@ func (a *API) resellerBalance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	key, done := a.idemClaim(w, r, tx, idemPrint("reseller", id, amt, in.Kind, in.Note))
+	if done {
+		return
+	}
 	lid, after, err := walletMove(r.Context(), tx, id, amt, in.Kind, in.Note, currentUser(r).Username)
 	if err != nil {
 		a.writeError(w, err)
+		return
+	}
+	answer := map[string]any{"ok": true, "ledger_id": lid, "balance": after.String()}
+	if err := idemStore(r.Context(), tx, key, answer); err != nil {
+		serverError(w, err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
@@ -529,7 +557,7 @@ func (a *API) resellerBalance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(r, currentUser(r), "reseller_balance", fmt.Sprintf("reseller #%d", id), in.Kind+" "+amt.String())
-	ok(w, map[string]any{"ok": true, "ledger_id": lid, "balance": after.String()})
+	ok(w, answer)
 }
 
 func (a *API) resellerLedgerAdmin(w http.ResponseWriter, r *http.Request) {
@@ -537,7 +565,7 @@ func (a *API) resellerLedgerAdmin(w http.ResponseWriter, r *http.Request) {
 	if !okID {
 		return
 	}
-	rows, err := cliRows(r.Context(), a.DB, `SELECT l.id, l.kind, l.amount, l.balance_before, l.balance_after, l.customer_id, c.name AS customer,
+	rows, err := cliRows(r.Context(), a.DB, `SELECT l.id, l.kind, l.amount, l.balance_before, l.balance_after, l.customer_id, `+custNameSQL("c", "l.customer_id")+` AS customer,
 		l.customer_balance_after, l.note, l.created_by, l.created_at
 		FROM reseller_ledger l LEFT JOIN customers c ON c.id=l.customer_id WHERE l.reseller_id=? ORDER BY l.id DESC LIMIT ?`,
 		id, clampInt(r.URL.Query().Get("limit"), 200, 1, 2000))

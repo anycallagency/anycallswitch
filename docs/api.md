@@ -25,7 +25,8 @@ A lost key cannot be shown again. Make a new one and delete the old one.
 ### Keep keys safe
 
 - A key sees **all** customers and all prices. It cannot be limited to one customer or one page.
-- A **Read only** key can also read SIP passwords and trunk passwords, and download the backups with the whole database. Treat it like the password of an administrator.
+- A **Read only** key never gets stored passwords, keys or codes. See [Hidden values](#hidden-values). It still reads every customer, price and call record, so keep it safe.
+- A **Read and change** key reads SIP passwords, trunk passwords and voucher codes. Treat it like the password of an administrator.
 - Always fill in **Only from these IPs** if your program has a fixed address.
 - Never put a key in a web page, a mobile app or a public code store. Call the API from your own server.
 - Changes made with a key appear in **System > Audit Log** under the name `api:` followed by the key's name.
@@ -65,10 +66,36 @@ curl -s "$PANEL/api/me" -H "Authorization: Bearer $KEY"
 |---|---|---|
 | Read lists and records | Yes | Yes |
 | Create, change, delete | No | Yes |
-| **Settings** and **Backup** | Read. For backups this includes the download | The same |
+| Passwords, supplier addresses, voucher and eSIM codes | Hidden | Yes |
+| **Settings** | Read, without the stored keys | The same |
+| **Backup** | No | No |
 | **Administrators**, **Access control**, **Audit Log**, API keys | No | No |
 
 Reading uses the method `GET`. All other methods need **Read and change**, also when they only test something.
+
+Backups hold the whole database, so no API key can list, make, download or delete them. Use the panel, or copy the files on the server. See [Backup](backup.md).
+
+### Hidden values
+
+A read-only key, and staff who may only view a page, get an empty value and two marks instead of a secret:
+
+```json
+{"id": 7, "username": "example-desk1", "secret": "", "has_secret": true, "secret_hidden": true}
+```
+
+`has_secret` tells you whether a value is stored. This applies to:
+
+| Record | Hidden fields |
+|---|---|
+| SIP users, trunks | `secret` |
+| Vouchers | `code` |
+| SMS providers | `url`, `headers`, `body_template`, `webhook_token` |
+| eSIM providers | `order_url`, `status_url`, `headers`, `body_template` |
+| eSIM stock and orders | `lpa`, and the QR code |
+
+An address shows only its host, for example `https://api.example.com`. Search does not look in hidden fields.
+
+When you change a record, leave a secret out to keep the stored one. An empty `secret` or `auth_value` also keeps it. But an empty `headers`, `body_template`, `order_url` or `status_url` **deletes** what is stored, so do not send back the empty value you got with `secret_hidden`.
 
 ## Answers
 
@@ -97,7 +124,7 @@ Answers are JSON.
 | 403 | The key may not do this |
 | 404 | No such record or address |
 | 405 | The address exists, but not with this method. The answer is plain text |
-| 409 | It already exists, or it is still in use |
+| 409 | It already exists, it is still in use, or somebody else saved it after you read it |
 | 415 | The `Content-Type` header is missing or wrong |
 | 429 | Too many failed tries. Wait 15 minutes |
 | 500 | An error on the server. See **System > System Events** |
@@ -119,7 +146,7 @@ After 5 requests with a bad key from one address within 15 minutes, that address
 
 `total` is the number of all matching rows. Ask again with a higher `offset` until you have them all.
 
-Call records and the money list use a default of 100. Some SMS and AI lists stop at 500 rows.
+Call records and the money list use a default of 100. Some SMS and AI lists and voicemail stop at 500 rows, IVRs and their recordings at 200.
 
 These answer differently:
 
@@ -136,6 +163,7 @@ These answer differently:
 |---|---|
 | JSON | 1 MB |
 | CSV import | 20 MB |
+| IVR recording | 8 MB as a WAV file |
 | Rates of a plan or trunk (CSV) | 50 MB |
 | Contacts and campaign numbers | 8 MB |
 | Do-not-call numbers | 4 MB |
@@ -213,6 +241,21 @@ A batch cannot set `username`, `prefix` or `code`. It answers with `changed`, `s
 | `max_channels` | Calls at the same time |
 | `status` | `active` or `disabled`. Filter |
 
+### STIR/SHAKEN fields of a plan
+
+These belong to `rate-plans`. What they do is explained in [Rules for one plan](stir-shaken.md#rules-for-one-plan).
+
+| Field | Values |
+|---|---|
+| `stir_mode` | `switch` (signed when the switch and the trunk sign) or `off` |
+| `stir_min` | Lowest level that is signed: `A`, `B` or `C` (all calls, the default) |
+| `stir_max` | Highest level a call carries: `none` (as worked out), `B` or `C` |
+| `stir_require_ab` | `true`: refuse calls whose caller ID is not registered at A or B |
+| `stir_verify` | `true`: check the signature of incoming calls |
+| `stir_verify_action` | When the check fails: `none` (record only), `sip403` or `sip503` |
+
+A `stir_min` above `stir_max`, for example `A` with `B`, is refused with 409.
+
 ## Other useful addresses
 
 In this table, "Read" works with both kinds of key. "Change" needs **Read and change**.
@@ -239,7 +282,7 @@ A new portal password signs the customer out everywhere.
 | Request | What it does | Access |
 |---|---|---|
 | `GET /api/cdrs` | Call records | Read |
-| `GET /api/cdrs/ID/diagnose` | Why one call ended as it did, with each trunk that was tried | Read |
+| `GET /api/cdrs/ID/diagnose` | Why one call ended as it did, with each trunk that was tried in `tries` and, for a call through an IVR, its way in `ivr` | Read |
 | `GET /api/calls/live` | Calls in progress. Filter: `customer_id` | Read |
 | `POST /api/calls/live/ID/hangup` | End a call | Change |
 | `GET /api/reports/summary` | Totals. `from`, `to`, `group` (`day`, `month`, `none`), `by` (`customer`, `carrier`, `prefix`, `destination`, `manager`, `plan`, `direction`) | Read |
@@ -280,7 +323,74 @@ The columns for a plan are `prefix,description,rate,connect_fee,increment,min_se
 |---|---|---|
 | `GET /api/numbers/inventory` | All numbers with holder and prices. Filters: `status`, `customer_id`, `provider_id`, `number_type`, `q` | Read |
 | `POST /api/numbers/ID/action` | `{"action":"assign","customer_id":12}`. Also `activate`, `suspend`, `block`, `unblock`, `release` | Change |
+| `PATCH /api/numbers/ID` | Where calls go: `dest_type` is `none`, `sip`, `ivr`, `ip` or `forward`, with `sip_account_id`, `ivr_id`, `forward_ip` or `forward_to`. `failover_to` is optional | Change |
 | `GET /api/kyc` | Identity documents customers sent, the waiting ones first | Read |
+
+### IVR and voicemail
+
+What the steps do is explained in [IVR and voicemail](ivr.md).
+
+| Request | What it does | Access |
+|---|---|---|
+| `GET /api/ivrs` | IVRs with `steps`, `problems` (how many) and `numbers`. Filters: `customer_id`, `q` | Read |
+| `POST /api/ivrs` | Make one: `customer_id`, `name`, `template` (`menu`, `hours` or `empty`; without it `menu`), and `tz` for the office hours, for example `Europe/Berlin` (without it UTC) | Change |
+| `GET /api/ivrs/ID` | One IVR: `ivr` with `rev`, `flow` and `problems`, `choices` (SIP users, IVRs and recordings it can use) and `tts` (whether texts can be read) | Read |
+| `PUT /api/ivrs/ID` | Save it: `name`, `enabled`, `rev`, `flow`. See below | Change |
+| `POST /api/ivrs/ID/duplicate` | Copy it. The copy is switched off | Change |
+| `DELETE /api/ivrs/ID` | Refused with 409 while a number or another IVR uses it | Change |
+| `POST /api/ivrs/simulate` | A test call: `ivr_id` or `customer_id`, `flow`, `keys` (a list, `""` for no key), `at` (for example `2027-01-04T10:30`) and `outcomes`: `{"IVR:STEP":"noanswer,talked"}`, with the ID of the IVR (0 for one that is not saved yet) and one word for each time the step rings. Calls nobody and saves nothing | Read |
+| `GET /api/ivr-audio` | Uploaded recordings. Filters: `customer_id`, `q` | Read |
+| `POST /api/ivr-audio` | Upload one: `customer_id`, `name`, `data` (the WAV file in base64) | Change |
+| `PUT /api/ivr-audio/ID` | Rename: `{"name":"..."}` | Change |
+| `DELETE /api/ivr-audio/ID` | Refused with 409 while an IVR plays it | Change |
+| `GET /api/ivr-audio/ID/play` | The sound as WAV | Read |
+| `GET /api/voicemails` | Messages, and `unheard`: how many are new. Filters: `customer_id`, `ivr_id`, `heard` (`0` or `1`), `q` | Read |
+| `GET /api/voicemails/ID/audio` | The sound as WAV. The message stays new for the customer | Change |
+| `PUT /api/voicemails/ID` | `{"heard":true}` or `{"heard":false}` | Change |
+| `DELETE /api/voicemails/ID` | Delete a message | Change |
+| `POST /api/voicemails/delete` | Delete 1 to 1,200 messages: `{"ids":[1,2]}` | Change |
+
+A **Read only** key sees the list of voicemail messages, but gets 403 for their sound, and `url` is empty.
+
+To save an IVR, read it, change `flow` and send all of it back with the `rev` you got:
+
+- Status 409 means that somebody saved it after you read it. Read it again. You also get 409, with a list `problems`, when a number uses the IVR and it would not be complete. Nothing is saved then.
+- An IVR with problems that no number uses is saved but switched off. Read `warnings` and `enabled` in the answer.
+- `POST` answers with status 200 and only the `id`.
+
+A flow is `{"entry":"s1","steps":[...]}`. `entry` is the first step. Each step has:
+
+| Field | For | Notes |
+|---|---|---|
+| `id` | All | Required. 1 to 12 small letters and digits, different for each step |
+| `type` | All | `announce`, `digits`, `hours`, `sip`, `ring_group`, `queue`, `forward`, `voicemail`, `menu`, `hangup` |
+| `label`, `x`, `y` | All | Name, and place in the drawing |
+| `links` | All except `voicemail`, `menu`, `hangup` | Where the call goes: `{"NAME":"STEP"}`. `next` for `announce`, and for `sip`, `ring_group`, `queue` and `forward` when nobody answered. `open` and `closed` for `hours`. A key, `any`, `timeout` (no key) and `invalid` (wrong key) for `digits` |
+| `prompt` | `announce`, `digits`, `queue`, `voicemail`, `hangup` | `{"audio_id":5}` or `{"text":"..."}` |
+| `members` | `sip` (one), `ring_group`, `queue` | IDs of SIP users, up to 20 |
+| `ring_secs` | `sip`, `ring_group`, `queue`, `forward` | |
+| `wait_secs` | `digits`, `queue` | |
+| `tries` | `digits` | How often the message plays |
+| `max_calls` | `queue` | Callers waiting at once |
+| `number` | `forward` | |
+| `max_secs`, `email` | `voicemail` | |
+| `menu_id` | `menu` | The other IVR |
+| `tz`, `week`, `holidays` | `hours` | `"Europe/London"`, `{"mon":[["09:00","17:00"]]}`, `["2027-12-25"]` |
+
+A number out of its [range](ivr.md#numbers-you-can-set) is set to the nearest allowed one, and a missing one or 0 to the default. Customers have the same addresses under `/api/portal/`, but these work only with a portal sign-in, not with an API key.
+
+### STIR/SHAKEN
+
+| Request | What it does | Access |
+|---|---|---|
+| `GET /api/stir/overview` | State of signing. `inbound` holds the incoming side: `plans_on`, `plans_refusing`, `trusted_cas`, and `pass_24h`, `fail_24h`, `none_24h`, `unchecked_24h`, `refused_24h`. These counts are up to 30 seconds old, and `null` when there are too many calls to count | Read |
+| `GET /api/rate-plans/ID/stir` | For one plan: `signing` with `available` and `blockers` (what is missing), `verification` with the counts of the last 24 hours (`null` when there are too many calls to count), and `tn_count`: how many caller IDs at A or B can be used on it. For a plan with a tech prefix these are the ones of all customers | Read |
+| `GET /api/stir/tns`, `POST /api/stir/tns` | Caller IDs and their level. Create with `tn`, `attest` and `customer_id` (0 for the switch) | Read / Change |
+| `GET /api/stir/cas` | Trusted authorities | Read |
+| `POST /api/stir/cas` | Add them: `{"name":"...","pem":"-----BEGIN CERTIFICATE-----..."}`, one or more certificates. `added` and `already` in the answer say how many are new and how many were there | Change |
+| `DELETE /api/stir/cas/ID` | Remove one. The answer is the list that is left | Change |
+| `POST /api/stir/verify` | Check one Identity header: `{"identity":"...","cert_pem":"...","max_age":60}`. `result` is `pass`, `fail` or `unchecked`, and `note` says why it is `unchecked`. `valid` is true only for `pass` | Change |
+| `GET /api/stir/verifications` | Results of signature checks, the newest first. Filters: `source` (`inbound` for calls, `tool` for checks by hand) and `result` (`pass`, `fail`, `none`, `unchecked`). Without `source` you get only `tool`. 100 rows, up to 500 with `limit` | Read |
 
 ### SMS and eSIM
 
@@ -380,7 +490,26 @@ curl -s -X POST "$PANEL/api/customers/12/topup" \
 
 The answer is the new balance. For a `topup`, the customer gets a receipt by email if an email address is saved.
 
-This request is not protected against repeats: if you send it twice, the customer is credited twice. When you get no answer, read `GET /api/customers/12/ledger` before you try again.
+#### Send a refill only once
+
+Add the header `Idempotency-Key` with a text that is unique for this payment, for example your own payment number:
+
+```bash
+curl -s -X POST "$PANEL/api/customers/12/topup" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: payment-1042" \
+  -d '{"amount": "25", "note": "Bank transfer 1042"}'
+```
+
+If you get no answer, send exactly the same request again. The customer is credited once, and the repeat gets the first answer, with the header `Idempotency-Replayed: true`.
+
+- A key is 1 to 200 letters, digits and signs, without spaces.
+- A key belongs to one request for good. The same key with another amount, note or customer is refused with status 409.
+- A refused request does not use up its key. Correct it and send it again.
+- Without the header, every request counts: sent twice, it credits twice.
+
+The header also works for `POST /api/carriers/ID/topup`, `POST /api/providers/ID/refill` and `POST /api/resellers/ID/balance`.
 
 ### 5. Read call records
 
@@ -412,6 +541,7 @@ Take `CALL_ID` from the `id` field of the first answer. `can_control` tells you 
 | "Too many failed attempts. Wait 15 minutes." | Fix the key, then wait |
 | "Your role can view this but not change it." | The key is **Read only**, or the page can only be read by keys |
 | "Your role cannot open this." | Keys never get access to this page |
+| "This customer was deleted, so no money can be credited or given back." | The records can still be read, but nothing can be added or paid back |
 | "Send JSON." | Add `Content-Type: application/json` |
 | A value was not saved | The field name is misspelled, or the field is read only |
 
@@ -420,4 +550,5 @@ Take `CALL_ID` from the `id` field of the first answer. `can_control` tells you 
 - [Customers](customers.md)
 - [SIP users](sip-users.md)
 - [Call records](call-records.md)
+- [IVR and voicemail](ivr.md)
 - [Security](security.md)

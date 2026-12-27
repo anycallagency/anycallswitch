@@ -31,6 +31,7 @@ Any Call Switch is a phone switch with billing that you install on your own serv
 ## Numbers, AI, SMS and eSIM
 
 - [Numbers](numbers.md): sell phone numbers, choose where their calls go, monthly billing and identity checks
+- [IVR and voicemail](ivr.md): voice menus that answer a number, queues, office hours and messages
 - [AI calling and campaigns](ai-calling.md): AI agents, AI plans, press 1 campaigns and the do-not-call list
 - [SMS](sms.md): providers, prices, sender names, bulk sends and opt-outs
 - [eSIM](esim.md): sell travel data packages
@@ -40,7 +41,7 @@ Any Call Switch is a phone switch with billing that you install on your own serv
 
 - [Security](security.md): block and allow lists, staff rights, sign-in protection and abuse reports
 - [Firewall](firewall.md): open ports, blocked addresses, and how to let a customer in again
-- [STIR/SHAKEN](stir-shaken.md): sign your outgoing calls with your own certificate
+- [STIR/SHAKEN](stir-shaken.md): sign your outgoing calls with your own certificate, and check the signatures of incoming calls
 
 ## System
 

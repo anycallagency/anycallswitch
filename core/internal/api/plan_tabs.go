@@ -16,6 +16,7 @@ func (a *API) planTabRoutes(mux *http.ServeMux) {
 	g := a.guard
 	mux.HandleFunc("GET /api/rate-plans/{id}/overview", g("plans", a.planOverview))
 	mux.HandleFunc("GET /api/rate-plans/{id}/route-check", g("plans", a.planRouteCheck))
+	mux.HandleFunc("GET /api/rate-plans/{id}/stir", g("plans", a.planStir)) // stir_plan.go
 }
 
 // upperState checks a jurisdiction rule's state / province code: 2–4 letters, kept upper case.

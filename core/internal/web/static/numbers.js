@@ -144,30 +144,35 @@ function nmProfitChart(series) {
 async function nmForwarding(r, reload) {
   const cur = r.dest_type !== undefined && r.forward_ip !== undefined ? r : await GET(`numbers/${r.id}`).catch(() => r);
   const sips = cur.customer_id ? (await GET(`sip-accounts?customer_id=${cur.customer_id}&limit=500`).catch(() => ({ rows: [] }))).rows : [];
+  const ivrs = cur.customer_id ? (await GET(`ivrs?customer_id=${cur.customer_id}&limit=200`).catch(() => ({ rows: [] }))).rows.map((x) => ({ ...x, ready: x.enabled && !x.problems })) : [];
   const f = form([
     { type: "heading", label: "Destination" },
-    { name: "dest_type", label: "Calls go to", type: "select", options: [["none", "Not set yet"], ["sip", "SIP user"], ["ip", "IP address"], ["forward", "Phone number"]],
-      help: "SIP user rings one of the holder's SIP accounts; IP address sends the call to a server; phone number forwards it at the holder's outgoing price." },
+    { name: "dest_type", label: "Calls go to", type: "select", options: [["none", "Not set yet"], ["sip", "SIP user"], ["ivr", "IVR"], ["ip", "IP address"], ["forward", "Phone number"]],
+      help: "SIP user rings one of the holder's SIP accounts; IVR answers with a voice menu; IP address sends the call to a server; phone number forwards it at the holder's outgoing price." },
     { name: "sip_account_id", label: "SIP user", type: "select", int: true, search: true, options: [["", sips.length ? "Choose a SIP account" : "This customer has no SIP accounts"], ...sips.map((x) => [x.id, x.username])] },
+    acsIvr.destField(ivrs),
     { name: "forward_ip", label: "IP address", placeholder: "203.0.113.10:5060", help: "The server that takes the call. Add :port when it is not 5060." },
     { name: "forward_to", label: "Phone number", placeholder: "447700900123", help: "With country code. Billed as a normal outgoing call at the customer's price." },
     { type: "heading", label: "Failover" },
-    { name: "failover_to", label: "Failover number", placeholder: "447700900123", help: "Rings when the SIP user or IP address does not answer, is busy or is offline. Billed as an outgoing call." },
-  ], { dest_type: cur.dest_type || "none", sip_account_id: cur.sip_account_id || "", forward_ip: cur.forward_ip || "", forward_to: cur.forward_to || "", failover_to: cur.failover_to || "" });
+    { name: "failover_to", label: "Failover number", placeholder: "447700900123", help: "Rings when the SIP user or IP address does not answer, is busy or is offline, or when the IVR is switched off. Billed as an outgoing call." },
+  ], { dest_type: cur.dest_type || "none", sip_account_id: cur.sip_account_id || "", ivr_id: cur.ivr_id || "", forward_ip: cur.forward_ip || "", forward_to: cur.forward_to || "", failover_to: cur.failover_to || "" });
+  acsIvr.destReady(f.inputs.ivr_id, ivrs, cur.ivr_id);
   const sync = () => {
     const t = f.inputs.dest_type.value;
     f.inputs.sip_account_id.closest("label").hidden = t !== "sip";
+    f.inputs.ivr_id.closest("label").hidden = t !== "ivr";
     f.inputs.forward_ip.closest("label").hidden = t !== "ip";
     f.inputs.forward_to.closest("label").hidden = t !== "forward";
-    f.inputs.failover_to.closest("label").hidden = t !== "sip" && t !== "ip";
+    f.inputs.failover_to.closest("label").hidden = !["sip", "ivr", "ip"].includes(t);
   };
   f.inputs.dest_type.addEventListener("change", sync); sync();
   const close = drawer(`Forwarding ${phoneNum(cur.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
     const v = f.read();
     if (v.dest_type !== "sip") v.sip_account_id = null;
+    if (v.dest_type !== "ivr") v.ivr_id = null;
     if (v.dest_type !== "forward") v.forward_to = "";
     if (v.dest_type !== "ip") v.forward_ip = "";
-    if (v.dest_type !== "sip" && v.dest_type !== "ip") v.failover_to = "";
+    if (!["sip", "ivr", "ip"].includes(v.dest_type)) v.failover_to = "";
     await run(() => api("PATCH", `numbers/${cur.id}`, v), "Forwarding saved.");
     close(); reload();
   }) }, "Save")], { sub: cur.customer_name || null });
@@ -242,10 +247,12 @@ async function pageNumbers(root) {
     { label: "Status", key: "status", render: (r) => h("span", { class: "nm-flags" }, nmStatus(r.status), r.listed ? null : nmBadge("", "UNLISTED", "Hidden from the customer catalogue")) },
     { label: "Texting", key: "sms_enabled", render: (r) => (r.sms_enabled ? nmBadge("ok", "TEXTING") : h("span", { class: "muted" }, "Calls only")) },
     { label: "Holder", key: "customer_name", render: (r) => r.customer_name || nmDash() },
+    { label: "Calls go to", key: "dest_type", hideBelow: "xxl", render: (r) => (r.dest_type === "ivr" ? `IVR: ${r.ivr || "deleted"}` : r.dest_type === "sip" ? "SIP user" : r.dest_type === "ip" ? `IP ${r.forward_ip}`
+      : r.dest_type === "forward" ? `Phone ${phoneNum(r.forward_to)}` : nmDash()) },
     { label: "Caller ID", key: "callerid", render: (r) => (r.outbound_blocked ? nmBadge("err", "BLOCKED") : nmCallerOK(r) ? nmBadge("ok", "ALLOWED") : nmDash()) },
     { label: "Setup", key: "setup_price", num: true, render: (r) => fmtMoney(r.setup_price) },
     { label: "Monthly", key: "monthly_price", num: true, render: (r) => fmtMoney(r.monthly_price) },
-    // below 1560px these two give way so the KYC column is not under the ⋯ column (Columns ▾ still lists them)
+    // below 1560px these give way so the KYC column is not under the ⋯ column (Columns ▾ still lists them)
     money ? { label: "Buy/min", key: "minute_cost", num: true, hideBelow: "xxl", render: (r) => fmtRate(r.minute_cost) } : null,
     { label: "Next bill", key: "next_bill_on", hideBelow: "xxl", render: (r) => (r.next_bill_on ? fmtDate(r.next_bill_on) : nmDash()) },
     { label: "KYC", key: "owner_kyc_status", render: (r) => nmKycBadge(r.owner_kyc_status) },
@@ -884,5 +891,9 @@ async function pageKyc(root) {
     emptyTitle: "No KYC submissions", emptyText: "Customers submit KYC from My numbers when they hold a KYC number." });
 }
 
-// IVR menus are not part of this release; the menu does not link here.
-async function pageIvr(root) { root.replaceChildren(stateEmpty("Not available in this version.", "")); }
+// IVR and voicemail: the pages themselves are shared with the customer portal (ivr.js)
+const nmIvrCtx = () => ({ api: (m, p, b) => api(m, p, b), base: "/api/", portal: false, edit: can("numbers", "edit"), customers: (state.lk && state.lk.customers) || [], shell: state.head,
+  tabLabel: (id, name) => setTabLabel(`ivr?id=${id}`, name),
+  head: { title: (t) => state.head?.setTitle?.(t), sub: (t) => state.head?.setSub?.(t), badges: (...b) => state.head?.setBadges?.(...b), right: (...r) => state.head?.setRight?.(...r) } });
+async function pageIvr(root) { await acsIvr.page(root, nmIvrCtx()); }
+async function pageVoicemail(root) { await acsIvr.voicemail(root, nmIvrCtx()); }

@@ -24,6 +24,8 @@ type Config struct {
 	Fail2ban  string // command used to list and lift bans
 	// Provider addresses; change only to point at test servers.
 	StripeAPI, PayPalAPI, TelegramAPI string
+	// VoicemailDir is where Asterisk records messages; it and the switch must both be able to write there.
+	VoicemailDir string
 }
 
 const DefaultFile = "/etc/anycall-switch/anycall.env"
@@ -67,5 +69,7 @@ func Load(path string) Config {
 		TelegramAPI: get("ANYCALL_TELEGRAM_API", "https://api.telegram.org"),
 		TrustProxy:  get("ANYCALL_TRUST_PROXY", "") == "1",
 		PublicIP:    get("ANYCALL_PUBLIC_IP", ""),
+
+		VoicemailDir: get("ANYCALL_VOICEMAIL_DIR", "/var/spool/anycall-switch/voicemail"),
 	}
 }

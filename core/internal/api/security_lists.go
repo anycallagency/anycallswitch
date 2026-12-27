@@ -196,7 +196,7 @@ func (a *API) checkEntry(ctx context.Context, kind string, sk secKind, in secEnt
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sec_entries WHERE kind=? AND value=? AND country_code=? AND group_id <=> ? AND id<>?`,
 		kind, e.value, e.cc, e.group, id).Scan(&dup)
 	if dup > 0 {
-		return e, checkError{"That entry is already on this list" + map[bool]string{true: " in that group.", false: "."}[e.group.Valid]}
+		return e, checkError{msg: "That entry is already on this list" + map[bool]string{true: " in that group.", false: "."}[e.group.Valid]}
 	}
 	return e, nil
 }

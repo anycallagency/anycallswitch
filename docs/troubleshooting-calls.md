@@ -73,6 +73,7 @@ A rule on your switch stopped the call. The phone gets SIP code 403.
 | Number … is not in an NPA-NXX on the NPA-NXX Allowlist. | Add the exchange, or stop enforcing the list. An enforced list also stops calls to all other countries |
 | … The Random Caller ID Pool has no usable number to present instead. | Add numbers to **Security > Random Caller ID Pool** |
 | Caller ID pool … has no usable number to present. | Add numbers to that pool in **Security > Caller ID Pools** |
+| Caller ID … is not registered at attestation A or B, which this plan requires. | Add the caller ID on **STIR/SHAKEN > TN / Attestation** at level A or B, for this customer or for the switch. Or click **Disable requirement** on the plan's **STIR/SHAKEN** tab. See [Require A or B](stir-shaken.md#require-a-or-b) |
 | Jurisdiction: … is set to block on this plan. | The state is blocked on the plan. Change it on the plan's **Jurisdiction** tab |
 | Jurisdiction: … has no rule, so the plan default applies. | The plan refuses states without a rule. Add one, or change the default |
 | Jurisdiction: the exchange … is not in the LERG, so its state is unknown. | Import a current list on **Import > Import Jurisdiction (LERG)** |
@@ -125,6 +126,12 @@ So a customer with a positive balance can still see this when other calls are in
 | No carrier completed the call. | All trunks failed. See the next section |
 
 If a limit is reached and the customer did not expect it, check that their account was not stolen. See [Security](security.md).
+
+## Outgoing calls: FAILED before a carrier was tried
+
+| Reason | What to do |
+|---|---|
+| Database error while checking the attestation of the caller ID. | The plan has **Require A/B attestation** on, and the switch could not read the list of caller IDs. No carrier was tried and nothing was charged. The phone gets SIP code 503. See **System > System Health** |
 
 ## The carrier refused the call
 
@@ -200,17 +207,45 @@ If there is no record at all, the call did not reach your switch, or it came fro
 | The customer who owns this number is suspended. | Activate the customer |
 | Number has no destination. Set one in My numbers. | Set **Forwarding** for the number |
 | SIP delivery is switched off for this number; it can only forward to a phone number. | Turn on SIP delivery in **Security / caller-ID…**, or forward to a phone number |
+| Signature check failed: … | The call has a wrong STIR/SHAKEN signature, and the customer's plan refuses such calls. If good calls are refused, choose **Record only** on the plan's **STIR/SHAKEN** tab, and check that the list of trusted authorities is complete. See [Check incoming calls](stir-shaken.md#check-incoming-calls) |
 | Not enough money for incoming calls. Available: … | The number has a price per minute. The customer must add money |
 | Customer limit of … calls at once reached. | Raise **Calls at once** on the customer |
 | The SIP account for this number is missing or turned off. | Choose another SIP account, or activate it |
 | SIP account … is at its limit of … calls at once. | Raise the limit on the SIP account |
 | SIP account … did not answer (…). | The phone rang and nobody answered, or the phone is not registered |
+| The IVR of this number is missing or switched off. | Switch the IVR on in **Numbers > IVR**, or choose another destination |
+| The caller hung up before the IVR answered. | Normal. Not charged |
+| IVR …: … | Not an error. The IVR answered, and the text says how the call ended. See the next table |
 | The IP address … did not answer (…). | Check the customer's phone system and its firewall |
 | No price for forward number … in the customer's rate plan. | Add a price for that destination to the plan |
 | No carrier can take the forward to … | Check the route group. The plan's prefix and caller ID routing is not used for forwarded calls |
 | Not enough money to forward the call to … | The forward is a normal outgoing call and needs money |
 | Forward to … did not connect (…). | Open the second call record: "Forward of inbound number …" |
 | …; answered on the failover number … | Not an error. The first destination did not answer |
+
+### Calls that an IVR answered
+
+The reason starts with the name of the IVR. The lines below it in the call show each step.
+
+| Text | Meaning |
+|---|---|
+| Connected by … | The caller talked to somebody in this step |
+| Ended in voicemail. | The call ended in a voicemail step |
+| Ended by the IVR. | A **Hang up** step ended the call |
+| The caller hung up in … | The caller left in this step |
+| … Hung up by an operator from Live Calls. | Staff ended the call |
+| The flow ended. | A line leads nowhere, or to an IVR that is gone or switched off. Look at the last step |
+| Ended at the money/time limit. | The customer's money was used up, or the call reached **Longest call (seconds)** |
+| …: not called. One call can be forwarded 10 times at most. | A line leads back to a **Forward** step that nobody answers. Send **Nobody answered** somewhere else |
+| …: Number blocked by the customer's rule … | The customer's [number rules](customers.md#number-rules) refuse the number. "Jurisdiction: …" means that the plan does not allow its area |
+| …: the recording is missing. | The caller heard nothing here. Choose the recording again and save the IVR |
+| …: the recording could not be played. | The same, for a file that Asterisk could not get or play. Call again; if it stays, look at **System > System Health** |
+| …: no SIP account is active and free. | The accounts are off or at their limit of calls at once |
+| …: SIP delivery is switched off for this number. | Turn on SIP delivery in **Security / caller-ID…**, or use a **Forward** step |
+| …: … callers waiting already. | The queue was full. Raise **Callers waiting at most** |
+| …: nobody free after … seconds. | The caller waited as long as the queue allows |
+
+More in [IVR and voicemail](ivr.md).
 
 ## One checklist for "it does not work"
 

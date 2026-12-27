@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"anycall-switch/internal/text"
 )
 
 // DefaultElevenLabsAPI is the provider's public address. Tests point
@@ -124,12 +126,7 @@ func providerMessage(raw []byte, fallback string) string {
 	return fallback
 }
 
-func clip(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
+func clip(s string, n int) string { return text.Cut(s, n) }
 
 // Account is what the key check shows.
 type Account struct {

@@ -20,7 +20,7 @@ CDR means "call detail record": one line for each call.
 
 The page refreshes every 3 seconds. The tiles show **Active calls**, **Customers on a call**, **On a trunk**, **Choosing a route** and **Longest call**.
 
-Each line shows the caller, the destination, the customer, the SIP account, the trunk, the price per minute, the duration, the time limit and the start. **State** is **On trunk** when a carrier has the call, or **Routing** while the switch is still choosing.
+Each line shows the caller, the destination, the customer, the SIP account, the trunk, the price per minute, the duration, the time limit and the start. For a call in an [IVR](ivr.md), the SIP account shows the IVR and its step, for example "IVR Main line: Queue". **State** is **On trunk** when a carrier has the call, or **Routing** while the switch is still choosing.
 
 With the right to change live calls, you can do two things in the **Action** column:
 
@@ -53,7 +53,7 @@ The tiles **Calls**, **Answer rate**, **Minutes**, **Charged**, **Cost** and **P
 
 | Result | Meaning | Charged |
 |---|---|---|
-| **ANSWERED** | Somebody answered | Yes, by the price |
+| **ANSWERED** | Somebody answered. For a number with an IVR: the IVR answered | Yes, by the price |
 | **BUSY** | The called number was busy | No |
 | **NO ANSWER** | It rang and nobody answered | No |
 | **CANCEL** | The caller hung up before an answer | No |
@@ -78,7 +78,21 @@ A call can have several tries. An example:
 
 A line can also say which rule of the plan chose the route, for example "Plan prefix route 1212." All texts are explained in [Problems with calls](troubleshooting-calls.md).
 
+For a call through an IVR, the list **Path through the IVR** shows the way the caller took, for example "Menu keys: key 2." Each **Forward** has its own record with its carriers.
+
 You can open the details only for recent records, not for records in the archive.
+
+### Calls during a restart or a crash
+
+Every call leaves one record and one charge, also when the switch was restarted or crashed during the call. The reason then says what happened:
+
+| Reason | Meaning |
+|---|---|
+| "The switch restarted during this call. The result comes from the phone system." | Exact time and price, as reported by Asterisk |
+| "The phone system stopped during this call. Charged for the N seconds that are certain." | Asterisk or the server crashed. Only the time the call was seen is charged. The real call may have been a few seconds longer |
+| "The phone system stopped during this call and no answer is known. Not charged." | The same crash, before the switch knew that the call was answered |
+
+Such a record appears a few seconds after the switch and Asterisk are both running again.
 
 ### Calls that leave no record
 
@@ -130,9 +144,11 @@ The column **Error / Cause** shows up to three things: the SIP code from the car
 | **Customer number rule** | A rule on the customer blocked the number |
 | **Account expired** | The date in **Account ends on** has passed |
 | **Number suspended** | An incoming call to a number that is blocked or suspended |
+| **Caller ID not at A or B** | The plan requires a caller ID that is registered at attestation A or B |
+| **Signature check failed** | An incoming call with a wrong STIR/SHAKEN signature. The plan refuses such calls |
 | **Other** | Another rule, for example a state blocked on the plan |
 
-The lists are explained in [Security](security.md).
+The lists are explained in [Security](security.md), the rules for caller ID levels and signatures in [STIR/SHAKEN](stir-shaken.md#rules-for-one-plan).
 
 ## Summary
 
@@ -190,6 +206,7 @@ Recordings fill disks quickly. The page helps you in three ways:
 | Card | What it does | Default |
 |---|---|---|
 | **Retention policy** | Deletes recordings after 7, 30, 90 or 365 days, or another number up to 3650. 0 or **Forever** keeps them | 30 days |
+| **Retention policy**, field **Voicemail messages of IVRs, in days** | Deletes [voicemail messages](ivr.md#how-long-messages-stay), also those nobody has heard. 0 to 3650, 0 keeps them | 90 days |
 | **Disk thresholds** | Writes a system event when the disk is this full. The critical one also goes to Telegram, if you set it up | Warning 85%, critical 95% |
 | **Estimated growth** | Shows the growth per day and over 30 days, and how long until the critical level | |
 

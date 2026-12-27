@@ -122,8 +122,8 @@ You manage staff on **System > Administrators** or **System > Access control**. 
 | Built-in role | Rights |
 |---|---|
 | **admin** | Everything |
-| **manager** | Everything except staff accounts. Settings can be seen but not changed |
-| **support** | Can look, but not change. No settings and no staff accounts |
+| **manager** | Everything except staff accounts and backups. Settings can be seen but not changed |
+| **support** | Can look, but not change. Sees no passwords and codes. No settings and no staff accounts |
 
 ### Make your own role
 
@@ -135,13 +135,15 @@ Staff accounts can be managed only by admins, whatever the custom role says. A c
 
 "Your role can view this but not change it." and "Your role cannot open this." mean that the person needs other rights.
 
+People who may only view a page do not see the passwords, keys and codes on it. They read "Hidden for your role". This covers SIP and trunk passwords, addresses and keys of SMS and eSIM suppliers, voucher codes and eSIM activation codes. Only a role that may change **Settings** can see, make, download or delete backups.
+
 ### When somebody leaves
 
 Disable the account the same day. All their sessions end at once. Then check **API keys** and delete keys that this person knew.
 
 ### API keys
 
-The tab **API keys** makes keys for other programs. Choose **Read only** or **Read and change**, and enter the addresses that may use the key in **Only from these IPs**. The key is shown once. A key can never manage staff, and can only view settings. See [API](api.md).
+The tab **API keys** makes keys for other programs. Choose **Read only** or **Read and change**, and enter the addresses that may use the key in **Only from these IPs**. The key is shown once. A key can never manage staff or touch backups, and can only view settings. A **Read only** key does not get stored passwords and codes. See [API](api.md).
 
 ## Sign-in protection
 
@@ -210,9 +212,32 @@ A customer can ask to close the account in the portal, under **Account > Delete 
 2. Look at the column **What blocks closing it**: money left on the account, numbers still assigned, or unpaid invoices. Settle these first.
 3. Choose **Approve** and type `DELETE`, or **Reject** with a reason. The customer sees the reason.
 
-Before you approve, open the customer and empty the **Telegram** and **WhatsApp** fields by hand. Approval does not wipe them, and it does not delete recordings of the customer's calls. Delete those on **System > Recordings** if your rules require it.
+The page lists only requests of customers you may see. **Approve** also needs a role that may change **Customers**.
 
-Approval cannot be undone. Name, email, phone, address and sign-in are wiped, the SIP accounts are disabled, and the numbers go back to stock. A balance is **not** paid back automatically. Call records, invoices and payments stay for your books. Check which privacy rules apply to you.
+Approval deletes the customer and cannot be undone. A balance is **not** paid back automatically, and the numbers go back to stock.
+
+| Erased | Stays |
+|---|---|
+| Name, company, email, phone, address, VAT number, sign-in | Call records with both phone numbers, amounts and times |
+| SIP accounts, IVRs, voicemail, contacts, notes, tickets, identity documents, STIR/SHAKEN numbers | Invoices, payments, receipts and transactions with their notes |
+| Campaigns: name, message text, audio file, called numbers and names | Campaign results, dates and lengths |
+| AI agents and AI calls: name, instructions, phone numbers, summary, transcript | Length and price of each AI call |
+| Texts: sender, recipient and message | Date, status and price of each text |
+| The name in the switch's own messages, events and audit log | Numbers and eSIMs sold, with their prices, and abuse reports |
+
+What stays shows "Customer #12 (deleted)" instead of the name. Invoices then have no billing details any more, so print them first if your books need them.
+
+Some things you must check yourself:
+
+- Recordings of the customer's calls stay. Delete them on **System > Recordings** if your rules require it.
+- Names that you typed into a payment note or a receipt file stay there.
+- Your AI provider, text provider, eSIM provider, payment provider and trunks keep their own copies. Delete AI agents and their calls at the AI provider.
+- Emails and Telegram messages that were already sent stay in those mailboxes and chats.
+- Older backups still hold the old details. Old backups are removed by your [backup schedule](backup.md#daily-backups).
+
+If you deleted the customer earlier, use **Clients > Customers > Deleted > Erase name**. It erases the same things.
+
+Check which privacy rules apply to you.
 
 ## Audit log and events
 

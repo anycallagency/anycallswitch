@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"anycall-switch/internal/money"
+	"anycall-switch/internal/store"
 )
 
 // The clients module: resellers (admin screen, reseller portal and two-level call
@@ -161,14 +162,14 @@ func cliPlatform(device string) string {
 }
 
 // refillFactor is the reseller's refill multiplier: its own, else the default (setting, else 5). -1 means no cap.
-func (a *API) refillFactor(ctx context.Context, own any) float64 {
+func refillFactor(ctx context.Context, db store.Querier, own any) float64 {
 	if s, ok := own.(string); ok {
 		if f, err := strconv.ParseFloat(s, 64); err == nil {
 			return f
 		}
 	}
 	var v string
-	a.DB.QueryRowContext(ctx, `SELECT v FROM settings WHERE k='reseller_refill_factor'`).Scan(&v)
+	db.QueryRowContext(ctx, `SELECT v FROM settings WHERE k='reseller_refill_factor'`).Scan(&v)
 	if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f > 0 {
 		return f
 	}

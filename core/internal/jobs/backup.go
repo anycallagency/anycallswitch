@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+
+	"anycall-switch/internal/text"
 )
 
 // Backups writes gzipped SQL dumps of the database into Dir.
@@ -92,9 +94,7 @@ func (b *Backups) Create(ctx context.Context) (string, error) {
 	if runErr != nil {
 		os.Remove(tmp)
 		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
+		msg = text.Cut(msg, 200)
 		return "", fmt.Errorf("backup failed: %v %s", runErr, msg)
 	}
 	return name, os.Rename(tmp, filepath.Join(b.Dir, name))

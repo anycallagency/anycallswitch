@@ -2,7 +2,7 @@
 
 The switch copies its database every day. This page explains what a backup holds, what it leaves out, how to keep copies in a safe place, and what is possible when you need one back.
 
-You need the settings permission to use **System > Backup**.
+Only staff whose role may **change** settings can see, make, download and delete backups. A backup holds every password and key, so an API key can never reach it.
 
 ## Make a backup now
 
@@ -37,6 +37,7 @@ One file is the whole database, compressed:
 - plans, prices, trunks and trunk groups
 - call records, payments and invoices
 - messages, numbers, eSIM orders and tickets
+- IVRs with their recordings, and voicemail messages. Many long messages make the file larger
 - staff accounts, settings and email texts
 - saved keys and passwords, for example for carriers, email and your Any Call API key
 

@@ -425,7 +425,7 @@ func (a *API) abuseCalls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// the number a called party sees is the SIP account's caller ID when one is set, else the channel's
-	q := `SELECT d.id, d.started_at, COALESCE(NULLIF(s.callerid,''), d.src), d.dst, d.disposition, d.billsec, COALESCE(cu.name,''), d.customer_id, COALESCE(s.username,'')
+	q := `SELECT d.id, d.started_at, COALESCE(NULLIF(s.callerid,''), d.src), d.dst, d.disposition, d.billsec, ` + custNameSQL("cu", "d.customer_id") + `, cu.id IS NULL, d.customer_id, COALESCE(s.username,'')
 		FROM cdrs d LEFT JOIN customers cu ON cu.id=d.customer_id LEFT JOIN sip_accounts s ON s.id=d.sip_account_id
 		WHERE d.started_at BETWEEN ? AND ? AND (d.src LIKE ? OR d.dst LIKE ? OR s.callerid LIKE ?)`
 	args := []any{from, to, "%" + d, "%" + d, "%" + d}
@@ -446,9 +446,10 @@ func (a *API) abuseCalls(w http.ResponseWriter, r *http.Request) {
 		var src, dst, disp, cname, acct string
 		var bs int
 		var cust sql.NullInt64
-		rows.Scan(&cid, &st, &src, &dst, &disp, &bs, &cname, &cust, &acct)
+		var gone bool
+		rows.Scan(&cid, &st, &src, &dst, &disp, &bs, &cname, &gone, &cust, &acct)
 		out = append(out, map[string]any{"id": cid, "started_at": st, "src": src, "dst": dst, "disposition": disp, "billsec": bs,
-			"customer": cname, "customer_id": cust.Int64, "sip_account": acct})
+			"customer": cname, "customer_deleted": gone, "customer_id": cust.Int64, "sip_account": acct})
 	}
 	ok(w, map[string]any{"rows": out, "from": from, "to": to})
 }

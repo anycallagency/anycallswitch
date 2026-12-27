@@ -23,8 +23,11 @@ func (e *Engine) stirSigner() *stir.Signer {
 	return v.(*stir.Signer)
 }
 
-// StirInvalidate makes the next call re-read the signing key, certificate and settings.
-func (e *Engine) StirInvalidate() { e.stirSigner().Invalidate() }
+// StirInvalidate makes the next call re-read the signing key, certificate, settings and trusted authorities.
+func (e *Engine) StirInvalidate() {
+	e.stirSigner().Invalidate()
+	e.verifier.Invalidate()
+}
 
 // beforeDial may set channel variables or SIP headers for one trunk attempt (STIR/SHAKEN). Owned by the STIR module.
 func (e *Engine) beforeDial(ctx context.Context, s *session, acc account, carrierID int64, cli, dst string) {
@@ -35,9 +38,9 @@ func (e *Engine) beforeDial(ctx context.Context, s *session, acc account, carrie
 	defer cancel()
 	var rule stir.PlanRule
 	if acc.planID.Valid {
-		var mode, max string
-		if e.DB.QueryRowContext(cctx, `SELECT stir_mode, stir_max FROM rate_plans WHERE id=?`, acc.planID.Int64).Scan(&mode, &max) == nil {
-			rule = stir.PlanRule{Off: mode == "off", Max: max}
+		var mode, max, min string
+		if e.DB.QueryRowContext(cctx, `SELECT stir_mode, stir_max, stir_min FROM rate_plans WHERE id=?`, acc.planID.Int64).Scan(&mode, &max, &min) == nil {
+			rule = stir.PlanRule{Off: mode == "off", Max: max, Min: min}
 		}
 	}
 	d := e.stirSigner().ForCallPlan(cctx, carrierID, acc.custID, rule, cli, dst, time.Now())
@@ -63,14 +66,7 @@ func (e *Engine) beforeDial(ctx context.Context, s *session, acc account, carrie
 		cert = d.CertID
 	}
 	if _, err := e.DB.ExecContext(cctx, `INSERT INTO stir_sign_log (uniqueid, customer_id, carrier_id, orig, dest, attest, cert_id, signed, note)
-		VALUES (?,?,?,?,?,?,?,?,?)`, s.env["agi_uniqueid"], cust, carrierID, stirCut(d.Orig, 20), stirCut(d.Dest, 20), d.Attest, cert, d.Sign, stirCut(d.Note, 200)); err != nil {
+		VALUES (?,?,?,?,?,?,?,?,?)`, s.env["agi_uniqueid"], cust, carrierID, trim(d.Orig, 20), trim(d.Dest, 20), d.Attest, cert, d.Sign, trim(d.Note, 200)); err != nil {
 		log.Printf("stir: sign log: %v", err)
 	}
-}
-
-func stirCut(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
 }

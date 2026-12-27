@@ -42,7 +42,7 @@ func (a *API) recList(w http.ResponseWriter, r *http.Request) {
 		where, args = append(where, cl), append(args, ca...)
 	}
 	if q := strings.TrimSpace(qv.Get("q")); q != "" {
-		where = append(where, "(rc.src LIKE ? OR rc.dst LIKE ? OR rc.uniqueid=? OR c.name LIKE ?)")
+		where = append(where, "(rc.src LIKE ? OR rc.dst LIKE ? OR rc.uniqueid=? OR "+custNameSQL("c", "rc.customer_id")+" LIKE ?)")
 		args = append(args, "%"+q+"%", "%"+q+"%", q, "%"+q+"%")
 	}
 	if d := qv.Get("from"); d != "" {
@@ -57,11 +57,9 @@ func (a *API) recList(w http.ResponseWriter, r *http.Request) {
 			args = append(args, t.Add(24*time.Hour))
 		}
 	}
-	if u := currentUser(r); u != nil && u.OwnOnly {
-		where = append(where, "c.account_manager_id=?")
-		args = append(args, u.ID)
-	}
-	wsql := " WHERE " + strings.Join(where, " AND ")
+	sw, sa := custScope(r, "rc.customer_id")
+	args = append(args, sa...)
+	wsql := " WHERE " + strings.Join(where, " AND ") + sw
 	ctx := r.Context()
 	var total int64
 	if err := a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM recordings rc LEFT JOIN customers c ON c.id=rc.customer_id`+wsql, args...).Scan(&total); err != nil {
@@ -70,7 +68,7 @@ func (a *API) recList(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := clampInt(qv.Get("limit"), 50, 1, 500)
 	offset := clampInt(qv.Get("offset"), 0, 0, 1<<30)
-	rows, err := a.DB.QueryContext(ctx, `SELECT rc.id, rc.uniqueid, rc.customer_id, COALESCE(c.name,''), COALESCE(s.username,''), rc.src, rc.dst,
+	rows, err := a.DB.QueryContext(ctx, `SELECT rc.id, rc.uniqueid, rc.customer_id, `+custNameSQL("c", "rc.customer_id")+`, COALESCE(s.username,''), rc.src, rc.dst,
 			rc.bytes, rc.billsec, rc.disposition, rc.checked, rc.created_at
 		FROM recordings rc LEFT JOIN customers c ON c.id=rc.customer_id LEFT JOIN sip_accounts s ON s.id=rc.sip_account_id`+wsql+
 		` ORDER BY rc.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
@@ -104,7 +102,7 @@ func (a *API) recInfo(w http.ResponseWriter, r *http.Request) {
 	var oldest, newest sql.NullTime
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(bytes),0), MIN(created_at), MAX(created_at) FROM recordings`).Scan(&n, &bytes, &oldest, &newest)
 	out := map[string]any{"count": n, "total_bytes": bytes, "oldest": nil, "newest": nil,
-		"enabled": set["recording_enabled"] == "1", "keep_days": set["recording_keep_days"], "warn_pct": set["recording_disk_warn_pct"], "dir": jobs.RecordingDir(set)}
+		"enabled": set["recording_enabled"] == "1", "keep_days": set["recording_keep_days"], "voicemail_keep_days": set["voicemail_keep_days"], "warn_pct": set["recording_disk_warn_pct"], "dir": jobs.RecordingDir(set)}
 	if oldest.Valid {
 		out["oldest"], out["newest"] = oldest.Time.Format(time.RFC3339), newest.Time.Format(time.RFC3339)
 	}

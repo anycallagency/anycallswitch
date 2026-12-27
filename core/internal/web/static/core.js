@@ -253,7 +253,8 @@ function genSecret(len = 16) {
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
 // ------------------------------------------------------------------ API
-class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status || 0; } }
+// data: the whole answer of a refusal, for the few that say more than one sentence
+class ApiError extends Error { constructor(msg, status, data) { super(msg); this.status = status || 0; this.data = data || null; } }
 /* makeApi returns api(method, path, body, raw). raw = true sends body as text/csv; a File or Blob goes as itself. */
 function makeApi(base, hooks = {}) {
   return async function api(method, path, body, raw) {
@@ -268,7 +269,7 @@ function makeApi(base, hooks = {}) {
     try { data = await res.json(); } catch { /* empty */ }
     if (res.status === 401 && hooks.unauthorized && !hooks.skip401?.(path)) { hooks.unauthorized(); throw new ApiError("Please sign in."); }
     if (res.status === 403 && data && data.error === "password_change_required" && hooks.passwordChange) { hooks.passwordChange(); throw new ApiError("Change your password first."); }
-    if (!res.ok) throw new ApiError((data && data.error) || `Request failed (${res.status}).`, res.status);
+    if (!res.ok) throw new ApiError((data && data.error) || `Request failed (${res.status}).`, res.status, data);
     return data;
   };
 }
@@ -1052,6 +1053,11 @@ function showOnce(title, text, value, extra) {
   return drawer(title, h("div", {}, h("div", { class: "note" }, text), h("div", { class: "with-btn" }, v, copy), extra || null));
 }
 
+/* A secret the server kept back because this role may only view the screen: the row says secret_hidden and has_<field>. */
+const HIDDEN = "Hidden for your role";
+const isHidden = (f, row) => !!(row && row.secret_hidden && `has_${f.name}` in row);
+const secretText = (row, name) => (row.secret_hidden && row[`has_${name}`] ? h("span", { class: "muted" }, HIDDEN) : row[name] || "");
+
 /* fields: {name,label,type:text|email|number|money|select|multiselect|bool|password|textarea|date|heading,options:[[v,label]],help,required,int,nullable,keepSecret,readonly,placeholder}
    select: search:true makes it a searchable picker; past 7 options it is one by itself (search:false keeps the plain select).
    multiselect: a value is an array (or "a,b"); read() returns an array (numbers with int:true, a "a,b" string with join:",").
@@ -1065,6 +1071,11 @@ function form(fields, values = {}) {
     if (f.type === "heading") return h("div", { class: "fsec" }, h("span", {}, f.label), h("i"));
     let input;
     let v = values[f.name] ?? f.default ?? "";
+    if (isHidden(f, values)) {
+      inputs[f.name] = h("input", { name: f.name, id: "f-" + f.name, type: "text", value: v, readonly: true, placeholder: HIDDEN });
+      errs[f.name] = h("small", { class: "ferr", hidden: true });
+      return h("label", { class: "field" + (f.wide ? " wide" : "") }, h("span", {}, f.label), inputs[f.name], v ? h("small", {}, HIDDEN) : null, errs[f.name]);
+    }
     if (f.type === "bool") v = v === true || v === 1 || v === "1" ? "1" : "0";
     if (f.type === "date" && v) v = String(v).slice(0, 10);
     let control = null;
@@ -1094,7 +1105,7 @@ function form(fields, values = {}) {
   const validate = () => {
     let okAll = true;
     for (const f of list) {
-      if (!f.required || f.readonly || f.keepSecret || f.type === "heading" || f.type === "bool") continue;
+      if (!f.required || f.readonly || f.keepSecret || isHidden(f, values) || f.type === "heading" || f.type === "bool") continue;
       const empty = f.type === "multiselect" ? !inputs[f.name].selectedOptions.length : String(inputs[f.name].value ?? "").trim() === "";
       errs[f.name].hidden = !empty; errs[f.name].textContent = empty ? `${f.label} is required.` : "";
       if (empty) { inputs[f.name].setAttribute("aria-invalid", "true"); if (okAll) inputs[f.name].focus(); okAll = false; }
@@ -1108,7 +1119,7 @@ function form(fields, values = {}) {
     }
     const out = {};
     for (const f of list) {
-      if (f.type === "heading" || f.readonly) continue;
+      if (f.type === "heading" || f.readonly || isHidden(f, values)) continue;
       if (f.type === "multiselect") {
         const vals = [...inputs[f.name].selectedOptions].map((o) => o.value);
         out[f.name] = f.join != null ? vals.join(f.join) : f.int ? vals.map(Number) : vals;
@@ -1252,6 +1263,7 @@ function invoiceView(d) {
     h("section", { class: "inv-to" }, h("span", { class: "muted" }, "Billed to"),
       h("b", {}, d.customer?.company || d.customer?.name || ""),
       d.customer?.company ? h("div", {}, d.customer.name) : null,
+      d.customer_deleted ? h("div", { class: "muted" }, "Customer account deleted") : null,
       lines(d.customer?.address), lines([d.customer?.city, d.customer?.country].filter(Boolean).join(", ")),
       d.customer?.vat_number ? h("div", {}, "VAT ", d.customer.vat_number) : null,
       d.customer?.email ? h("div", {}, d.customer.email) : null),

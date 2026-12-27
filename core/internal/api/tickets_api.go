@@ -690,7 +690,7 @@ func (a *API) portalTicketOpen(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	a.sysEvent(ctx, "info", "support", fmt.Sprintf("Ticket %s opened by %s: %s", ref, name, in.Subject))
+	a.sysEvent(ctx, "info", "support", fmt.Sprintf("Ticket %s opened by customer #%d: %s", ref, cid, in.Subject))
 	a.notifyStaffTicket(ctx, "New ticket", ref, name, in.Subject, in.Fault, in.Priority, in.Message)
 	t, _, err := a.ticketDetail(ctx, id, false)
 	if err != nil {
@@ -705,7 +705,8 @@ func (a *API) notifyStaffTicket(ctx context.Context, event, ref, name, subj, fau
 	var support string
 	a.DB.QueryRowContext(ctx, `SELECT v FROM settings WHERE k='support_email'`).Scan(&support)
 	a.sendTemplate("ticket_new_staff", support, map[string]string{"event": event, "ref": ref, "name": name, "subject": subj, "fault": ticketFaults[fault], "priority": strings.ToLower(prio), "message": msg})
-	a.sysAlert("tickets", fmt.Sprintf("%s %s from %s: %s", event, ref, name, subj))
+	// the message log keeps only the first line
+	a.sysAlert("tickets", fmt.Sprintf("%s %s\nFrom %s: %s", event, ref, name, subj))
 }
 
 func (a *API) portalTicketID(w http.ResponseWriter, r *http.Request) (int64, string, bool) {

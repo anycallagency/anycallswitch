@@ -166,8 +166,10 @@ PrivateTmp=yes
 # backups, receipts and other files the panel keeps
 StateDirectory=anycall-switch
 StateDirectoryMode=0750
-ReadWritePaths=-/run/sudo
+ReadWritePaths=-/run/sudo -/var/spool/anycall-switch
 MemoryMax=200M
+# the program tidies up its memory before it reaches the limit above
+Environment=GOMEMLIMIT=150MiB
 
 [Install]
 WantedBy=multi-user.target
@@ -226,6 +228,11 @@ if ! command -v asterisk >/dev/null; then
   chown -R asterisk:asterisk /var/lib/asterisk /var/spool/asterisk /var/log/asterisk /var/run/asterisk 2>/dev/null || true
   cd /; rm -rf "$BUILD"
 fi
+# Asterisk records voicemail here and the switch takes it away: both must be able to write
+install -d -m 0755 /var/spool/anycall-switch
+install -d -m 2770 -o asterisk -g anycall /var/spool/anycall-switch/voicemail
+# and here it keeps the recordings it fetches from the switch; without it campaign and IVR messages stay silent
+install -d -m 0750 -o asterisk -g asterisk /var/cache/asterisk
 
 say "Configuring Asterisk"
 install -d /etc/asterisk

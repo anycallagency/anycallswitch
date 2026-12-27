@@ -70,7 +70,8 @@ func setOr(set map[string]string, k, def string) string {
 
 var aiSetupKeys = []string{"ai_provider", "elevenlabs_api_key", "elevenlabs_base_url", "elevenlabs_model", "elevenlabs_llm", "ai_default_voice",
 	"ai_sell_per_min", "ai_cost_per_min", "ai_sip_host", "ai_customers", "campaign_customers", "campaign_fee_per_1k", "campaign_max_cps",
-	"campaign_max_concurrent", "webrtc_ws_url", "webrtc_asterisk_ws", "webrtc_ice_servers", "dialer_hook_url"}
+	"campaign_max_concurrent", "webrtc_ws_url", "webrtc_asterisk_ws", "webrtc_ice_servers", "dialer_hook_url",
+	"ivr_voice_chars_day"}
 
 func (a *API) aiSetupGet(w http.ResponseWriter, r *http.Request, s dscope) {
 	set, err := store.Settings(r.Context(), a.DB)
@@ -92,7 +93,8 @@ func (a *API) aiSetupGet(w http.ResponseWriter, r *http.Request, s dscope) {
 	out["defaults"] = map[string]string{
 		"ai_provider": "elevenlabs", "elevenlabs_base_url": dialer.DefaultElevenLabsAPI, "elevenlabs_model": "eleven_multilingual_v2",
 		"elevenlabs_llm": "gpt-4o-mini", "ai_sip_host": defaultAISIPHost, "campaign_max_cps": "5", "campaign_max_concurrent": "20",
-		"dialer_hook_url": dialer.HookBase(map[string]string{}), "webrtc_ws_url": "(this panel's address)/api/dialer/ws",
+		"ivr_voice_chars_day": strconv.Itoa(defVoiceChars),
+		"dialer_hook_url":     dialer.HookBase(map[string]string{}), "webrtc_ws_url": "(this panel's address)/api/dialer/ws",
 		"webrtc_asterisk_ws": "ws://127.0.0.1:8088/ws",
 	}
 	out["has_anycall_key"] = strings.TrimSpace(set["anycall_api_key"]) != ""
@@ -177,6 +179,10 @@ func (a *API) aiSetupPut(w http.ResponseWriter, r *http.Request, s dscope) {
 		case "campaign_max_cps", "campaign_max_concurrent":
 			if n, err := strconv.Atoi(v); v != "" && (err != nil || n <= 0 || n > 500) {
 				bad = aiKeyLabel(k) + " must be a whole number from 1 to 500."
+			}
+		case "ivr_voice_chars_day":
+			if n, err := strconv.Atoi(v); v != "" && (err != nil || n < 0 || n > 10_000_000) {
+				bad = aiKeyLabel(k) + " must be a whole number up to 10,000,000. 0 reads out no new texts."
 			}
 		case "ai_customers", "campaign_customers":
 			if v != "0" && v != "1" {
@@ -434,7 +440,7 @@ func (a *API) aiOverview(w http.ResponseWriter, r *http.Request, s dscope) {
 		return
 	}
 	recent, _ := dlRows(ctx, a.DB, `SELECT c.id, c.started_at, c.direction, c.caller, c.called, c.duration, c.status, c.billed, c.included_min, c.rate, COALESCE(g.name,'') AS agent,
-			COALESCE(cu.name,'') AS customer FROM ai_calls c LEFT JOIN ai_agents g ON g.id=c.agent_id LEFT JOIN customers cu ON cu.id=c.customer_id
+			`+custNameSQL("cu", "c.customer_id")+` AS customer FROM ai_calls c LEFT JOIN ai_agents g ON g.id=c.agent_id LEFT JOIN customers cu ON cu.id=c.customer_id
 		WHERE 1=1`+where+` ORDER BY c.started_at DESC LIMIT 10`, args...)
 	if s.hideCost() {
 		for _, g := range agents {
@@ -903,7 +909,7 @@ func (a *API) aiCallList(w http.ResponseWriter, r *http.Request, s dscope) {
 	limit, offset := clampInt(q.Get("limit"), 50, 1, 500), clampInt(q.Get("offset"), 0, 0, 1<<30)
 	rows, err := dlRows(ctx, a.DB, `SELECT c.id, c.started_at, c.direction, c.caller, c.called, c.duration, c.status, c.billed, c.cost, c.charged,
 			c.included_min, c.rate, c.transcript IS NOT NULL AND c.transcript<>'' AS has_transcript,
-			c.conversation_id, c.summary, c.campaign_id, COALESCE(g.name,'') AS agent, COALESCE(cu.name,'') AS customer, COALESCE(cp.name,'') AS campaign
+			c.conversation_id, c.summary, c.campaign_id, COALESCE(g.name,'') AS agent, `+custNameSQL("cu", "c.customer_id")+` AS customer, COALESCE(cp.name,'') AS campaign
 		FROM ai_calls c LEFT JOIN ai_agents g ON g.id=c.agent_id LEFT JOIN customers cu ON cu.id=c.customer_id LEFT JOIN campaigns cp ON cp.id=c.campaign_id
 		WHERE 1=1`+where+` ORDER BY c.started_at DESC, c.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
@@ -929,7 +935,7 @@ func (a *API) aiCallGet(w http.ResponseWriter, r *http.Request, s dscope) {
 	ctx := r.Context()
 	where, args := s.filter("c.customer_id")
 	rows, err := dlRows(ctx, a.DB, `SELECT c.id, c.started_at, c.direction, c.caller, c.called, c.duration, c.status, c.billed, c.cost, c.charged,
-			c.conversation_id, c.summary, c.transcript, COALESCE(g.name,'') AS agent, COALESCE(cu.name,'') AS customer, COALESCE(g.sell_per_min,0) AS sell_per_min,
+			IF(c.customer_id IS NOT NULL AND cu.id IS NULL, '', c.conversation_id) AS conversation_id, c.summary, c.transcript, COALESCE(g.name,'') AS agent, `+custNameSQL("cu", "c.customer_id")+` AS customer, COALESCE(g.sell_per_min,0) AS sell_per_min,
 			c.included_min, c.rate, COALESCE(pl.name,'') AS plan, COALESCE(cp.name,'') AS campaign
 		FROM ai_calls c LEFT JOIN ai_agents g ON g.id=c.agent_id LEFT JOIN customers cu ON cu.id=c.customer_id
 			LEFT JOIN ai_plans pl ON pl.id=c.plan_id LEFT JOIN campaigns cp ON cp.id=c.campaign_id WHERE c.id=?`+where, append([]any{id}, args...)...)
@@ -1008,6 +1014,7 @@ func aiKeyLabel(k string) string {
 		"campaign_fee_per_1k":     "Campaign fee per 1,000 numbers",
 		"campaign_max_cps":        "Most calls per second",
 		"campaign_max_concurrent": "Most calls at once",
+		"ivr_voice_chars_day":     "IVR texts read out a day",
 		"ai_customers":            "Customers may create AI agents",
 		"campaign_customers":      "Customers may run campaigns",
 	}[k]; ok {

@@ -89,17 +89,17 @@ func (a *API) messagingResources() []*resource {
 			Fields: []field{
 				{Name: "name", Kind: kStr, Required: true, Max: 80},
 				{Name: "method", Kind: kEnum, Enum: []string{"POST", "GET"}},
-				{Name: "url", Kind: kStr, Required: true, Max: 500},
+				{Name: "url", Kind: kStr, Required: true, Max: 500, EditOnly: true},
 				{Name: "content_type", Kind: kEnum, Enum: []string{"form", "json"}},
-				{Name: "body_template", Kind: kStr, Max: 2000},
-				{Name: "headers", Kind: kStr, Max: 2000},
+				{Name: "body_template", Kind: kStr, Max: 2000, EditOnly: true},
+				{Name: "headers", Kind: kStr, Max: 2000, EditOnly: true},
 				{Name: "auth_header", Kind: kStr, Max: 80},
 				{Name: "auth_value", Kind: kStr, Max: 500, Secret: true},
 				{Name: "success_contains", Kind: kStr, Max: 120},
 				{Name: "id_path", Kind: kStr, Max: 120},
 				{Name: "cost", Kind: kMoney},
 				{Name: "max_per_second", Kind: kInt},
-				{Name: "webhook_token", Kind: kStr, ReadOnly: true},
+				{Name: "webhook_token", Kind: kStr, ReadOnly: true, EditOnly: true},
 				{Name: "source", Kind: kStr, ReadOnly: true}, // "anycall": set up from the Any Call account key
 				{Name: "dlr_id_field", Kind: kStr, Max: 60},
 				{Name: "dlr_status_field", Kind: kStr, Max: 60},
@@ -132,18 +132,18 @@ func (a *API) messagingResources() []*resource {
 			Fields: []field{
 				{Name: "name", Kind: kStr, Required: true, Max: 80},
 				{Name: "kind", Kind: kEnum, Enum: []string{"manual", "http"}, Filter: true},
-				{Name: "order_url", Kind: kStr, Max: 500},
+				{Name: "order_url", Kind: kStr, Max: 500, EditOnly: true},
 				{Name: "method", Kind: kEnum, Enum: []string{"POST", "GET"}},
 				{Name: "content_type", Kind: kEnum, Enum: []string{"json", "form"}},
-				{Name: "body_template", Kind: kStr, Max: 2000},
-				{Name: "headers", Kind: kStr, Max: 2000},
+				{Name: "body_template", Kind: kStr, Max: 2000, EditOnly: true},
+				{Name: "headers", Kind: kStr, Max: 2000, EditOnly: true},
 				{Name: "auth_header", Kind: kStr, Max: 80},
 				{Name: "auth_value", Kind: kStr, Max: 500, Secret: true},
 				{Name: "path_order_id", Kind: kStr, Max: 120},
 				{Name: "path_iccid", Kind: kStr, Max: 120},
 				{Name: "path_lpa", Kind: kStr, Max: 120},
 				{Name: "path_qr_url", Kind: kStr, Max: 120},
-				{Name: "status_url", Kind: kStr, Max: 500},
+				{Name: "status_url", Kind: kStr, Max: 500, EditOnly: true},
 				{Name: "source", Kind: kStr, ReadOnly: true},
 				{Name: "status", Kind: kEnum, Enum: []string{"active", "disabled"}, Filter: true},
 			},
@@ -179,7 +179,7 @@ func (a *API) messagingResources() []*resource {
 			Fields: []field{
 				{Name: "package_id", Kind: kInt, Required: true, Filter: true},
 				{Name: "iccid", Kind: kStr, Max: 32},
-				{Name: "lpa", Kind: kStr, Required: true, Max: 255},
+				{Name: "lpa", Kind: kStr, Required: true, Max: 255, EditOnly: true},
 				{Name: "status", Kind: kEnum, Enum: []string{"available", "sold", "void"}, Filter: true},
 			},
 			Check: func(_ context.Context, _ *http.Request, _ int64, v map[string]any) error {
@@ -230,7 +230,7 @@ func (a *API) msgError(w http.ResponseWriter, err error) {
 	var ue messaging.UserError
 	if errors.As(err, &ue) {
 		code := http.StatusBadRequest
-		if errors.Is(err, messaging.ErrNoFunds) {
+		if messaging.NoMoney(err) {
 			code = http.StatusPaymentRequired
 		}
 		fail(w, code, string(ue))
@@ -388,8 +388,8 @@ func (a *API) smsMessages(w http.ResponseWriter, r *http.Request) {
 			num = q
 		}
 		id, _ := strconv.ParseInt(strings.TrimPrefix(q, "#"), 10, 64)
-		where = append(where, "(m.recipient LIKE ? OR m.sender LIKE ? OR m.body LIKE ? OR m.id=? OR m.customer_id IN (SELECT id FROM customers WHERE name LIKE ?))")
-		args = append(args, "%"+num+"%", "%"+num+"%", "%"+q+"%", id, "%"+q+"%")
+		where = append(where, "(m.recipient LIKE ? OR m.sender LIKE ? OR m.body LIKE ? OR m.id=? OR m.customer_id IN ("+withDeleted("name LIKE ?")+"))")
+		args = append(args, "%"+num+"%", "%"+num+"%", "%"+q+"%", id, "%"+q+"%", "%"+q+"%")
 	}
 	// direction, status, customer, provider and job take comma lists (ANY of the values)
 	mf := newMF(qv).in("direction", "m.direction", mfEnum("out", "in")).in("status", "m.status", mfEnum(smsStatuses...)).
@@ -407,11 +407,9 @@ func (a *API) smsMessages(w http.ResponseWriter, r *http.Request) {
 	if t, err := time.Parse("2006-01-02", qv.Get("to")); err == nil {
 		where, args = append(where, "m.created_at < ?"), append(args, t.AddDate(0, 0, 1).Format("2006-01-02"))
 	}
-	if u := currentUser(r); u != nil && u.OwnOnly {
-		where = append(where, "m.customer_id IN (SELECT id FROM customers WHERE account_manager_id=?)")
-		args = append(args, u.ID)
-	}
-	w2 := " WHERE " + strings.Join(where, " AND ")
+	sw, sa := custScope(r, "m.customer_id")
+	args = append(args, sa...)
+	w2 := " WHERE " + strings.Join(where, " AND ") + sw
 	var total, outN, delN, failN int64
 	var paid, spent string
 	if err := a.DB.QueryRowContext(r.Context(), `SELECT COUNT(*), COALESCE(SUM(m.direction='out'),0), COALESCE(SUM(m.status='delivered'),0),
@@ -421,7 +419,7 @@ func (a *API) smsMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, offset := clampInt(qv.Get("limit"), 50, 1, 1000), clampInt(qv.Get("offset"), 0, 0, 1<<30)
-	rows, err := queryRows(r.Context(), a.DB, `SELECT m.id, m.customer_id, COALESCE(c.name,'') AS customer, m.direction, m.sender, m.recipient, m.body,
+	rows, err := queryRows(r.Context(), a.DB, `SELECT m.id, m.customer_id, `+custNameSQL("c", "m.customer_id")+` AS customer, m.direction, m.sender, m.recipient, m.body,
 		m.encoding, m.parts, m.status, COALESCE(p.name,'') AS provider, m.provider_ref, m.attempts, m.price, m.cost, m.refunded, m.refund_reason, m.job_id, m.error, m.created_by,
 		m.created_at, m.sent_at, m.done_at FROM sms_messages m LEFT JOIN customers c ON c.id=m.customer_id LEFT JOIN sms_providers p ON p.id=m.provider_id`+
 		w2+" ORDER BY m.id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
@@ -526,9 +524,9 @@ func (a *API) esimStockCounts(w http.ResponseWriter, r *http.Request) {
 	ok(w, out)
 }
 
-const esimOrderSQL = `SELECT o.id, o.customer_id, c.name AS customer, o.package_id, p.name AS package, p.region, p.data_mb, p.days, o.price, o.cost,
+var esimOrderSQL = `SELECT o.id, o.customer_id, ` + custNameSQL("c", "o.customer_id") + ` AS customer, o.package_id, p.name AS package, p.region, p.data_mb, p.days, o.price, o.cost,
 	o.status, o.provider_ref, o.iccid, o.lpa, o.qr_url, o.error, o.refund_reason, o.price - o.cost AS profit, o.created_at, o.ready_at
-	FROM esim_orders o JOIN customers c ON c.id=o.customer_id JOIN esim_packages p ON p.id=o.package_id`
+	FROM esim_orders o LEFT JOIN customers c ON c.id=o.customer_id JOIN esim_packages p ON p.id=o.package_id`
 
 func (a *API) esimOrders(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
@@ -540,16 +538,14 @@ func (a *API) esimOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	where, args = append(where, "1=1"+mf.sql), append(args, mf.args...)
 	if q := strings.TrimSpace(qv.Get("q")); q != "" {
-		where = append(where, "(c.name LIKE ? OR p.name LIKE ? OR o.iccid LIKE ?)")
+		where = append(where, "("+custNameSQL("c", "o.customer_id")+" LIKE ? OR p.name LIKE ? OR o.iccid LIKE ?)")
 		args = append(args, "%"+q+"%", "%"+q+"%", "%"+q+"%")
 	}
-	if u := currentUser(r); u != nil && u.OwnOnly {
-		where = append(where, "c.account_manager_id=?")
-		args = append(args, u.ID)
-	}
-	w2 := " WHERE " + strings.Join(where, " AND ")
+	sw, sa := custScope(r, "o.customer_id")
+	args = append(args, sa...)
+	w2 := " WHERE " + strings.Join(where, " AND ") + sw
 	var total int64
-	a.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM esim_orders o JOIN customers c ON c.id=o.customer_id JOIN esim_packages p ON p.id=o.package_id`+w2, args...).Scan(&total)
+	a.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM esim_orders o LEFT JOIN customers c ON c.id=o.customer_id JOIN esim_packages p ON p.id=o.package_id`+w2, args...).Scan(&total)
 	limit, offset := clampInt(qv.Get("limit"), 50, 1, 1000), clampInt(qv.Get("offset"), 0, 0, 1<<30)
 	rows, err := queryRows(r.Context(), a.DB, esimOrderSQL+w2+" ORDER BY o.id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
 	if err != nil {
@@ -560,6 +556,9 @@ func (a *API) esimOrders(w http.ResponseWriter, r *http.Request) {
 		for _, m := range rows {
 			delete(m, "cost")
 		}
+	}
+	if !showSecrets(r, "messaging") {
+		hideCols([]string{"lpa", "qr_url"}, rows...)
 	}
 	ok(w, map[string]any{"rows": rows, "total": total})
 }
@@ -582,6 +581,10 @@ func (a *API) writeQR(w http.ResponseWriter, lpa string) {
 func (a *API) esimStaffQR(w http.ResponseWriter, r *http.Request) {
 	id, okID := pathID(w, r)
 	if !okID {
+		return
+	}
+	if !showSecrets(r, "messaging") {
+		fail(w, http.StatusForbidden, msgHidden) // the code installs the eSIM
 		return
 	}
 	var lpa string
@@ -730,7 +733,7 @@ func (a *API) portalSMSSend(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			problems = append(problems, map[string]string{"number": n, "reason": string(ue)})
-			if errors.Is(err, messaging.ErrNoFunds) {
+			if messaging.NoMoney(err) {
 				break
 			}
 			continue

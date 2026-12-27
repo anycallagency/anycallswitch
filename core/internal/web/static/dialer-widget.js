@@ -970,7 +970,7 @@ async function dlList(el, ctx, cfg) {
         search: cfg.search === false ? null : { value: q, placeholder: cfg.search || "Search", onInput: (v) => { q = v; offset = 0; load(true); } },
         filters: filters.length ? filters : null, chips, onChips, chipsAll: counts ? counts[0] : null, filterLabel: cfg.facetsLabel || null, right: cfg.right ? cfg.right(load) : null,
         onRefresh: cfg.noRefresh ? null : () => load(), onExport: doExport },
-      columnsKey: ckey,
+      columnsKey: ckey, select: cfg.select, onSelect: cfg.onSelect,
       footNote: cfg.footNote, actions: cfg.actions ? (r) => cfg.actions(r, load) : null, inlineMax: cfg.inlineMax,
       rowMenu: cfg.rowMenu ? (r) => cfg.rowMenu(r, load) : null, onRow: cfg.onRow ? (r) => cfg.onRow(r, load) : null,
       emptyTitle: f ? "Nothing matches those filters" : cfg.empty && cfg.empty[0],

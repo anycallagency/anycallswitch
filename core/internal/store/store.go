@@ -155,8 +155,15 @@ func SetAdminPassword(ctx context.Context, db *sql.DB, user, password string, mu
 	return err
 }
 
+// Querier is the database or a transaction. Code that runs inside a transaction must ask that
+// transaction: a second connection may never come when all others wait for one as well.
+type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Settings reads the settings table into a map.
-func Settings(ctx context.Context, db *sql.DB) (map[string]string, error) {
+func Settings(ctx context.Context, db Querier) (map[string]string, error) {
 	rows, err := db.QueryContext(ctx, `SELECT k, v FROM settings`)
 	if err != nil {
 		return nil, err
@@ -171,4 +178,24 @@ func Settings(ctx context.Context, db *sql.DB) (map[string]string, error) {
 		out[k] = v
 	}
 	return out, rows.Err()
+}
+
+// KeepCustomerIDs makes sure a new customer never gets the id of a deleted one: the money and call history of a
+// deleted customer still points at that id. The database remembers the last id by itself, except after a
+// restore that sets its counter back.
+func KeepCustomerIDs(ctx context.Context, db *sql.DB) error {
+	var used, next int64
+	if err := db.QueryRowContext(ctx, `SELECT GREATEST(
+			COALESCE((SELECT MAX(id) FROM customers),0), COALESCE((SELECT MAX(id) FROM deleted_customers),0),
+			COALESCE((SELECT MAX(customer_id) FROM ledger),0), COALESCE((SELECT MAX(customer_id) FROM payments),0),
+			COALESCE((SELECT MAX(customer_id) FROM did_orders),0), COALESCE((SELECT MAX(customer_id) FROM cdrs),0)),
+		COALESCE((SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='customers'),1)`).
+		Scan(&used, &next); err != nil {
+		return err
+	}
+	if next > used {
+		return nil // never lower it
+	}
+	_, err := db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE customers AUTO_INCREMENT=%d`, used+1))
+	return err
 }

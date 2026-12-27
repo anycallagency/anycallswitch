@@ -18,6 +18,9 @@ import (
 
 type Client struct {
 	Addr, User, Secret string
+	// OnEvent, when set before Run, gets every manager event named Event. It must return quickly.
+	OnEvent func(ev map[string]string)
+	Event   string
 
 	mu      sync.Mutex
 	conn    net.Conn
@@ -25,6 +28,9 @@ type Client struct {
 	seq     int64
 	up      bool
 }
+
+// loginWait is how long Asterisk may take to answer the login.
+var loginWait = 10 * time.Second
 
 func New(addr, user, secret string) *Client {
 	return &Client{Addr: addr, User: user, Secret: secret, waiting: map[string]chan map[string]string{}}
@@ -50,9 +56,13 @@ func (c *Client) Run(ctx context.Context) {
 	}
 	wait := time.Second
 	for ctx.Err() == nil {
+		began := time.Now()
 		err := c.session(ctx)
 		if ctx.Err() != nil {
 			return
+		}
+		if time.Since(began) > 30*time.Second {
+			wait = time.Second // it did work: Asterisk was restarted, be back soon
 		}
 		log.Printf("ami: %v (retrying in %s)", err, wait)
 		select {
@@ -82,20 +92,18 @@ func (c *Client) session(ctx context.Context) error {
 	c.mu.Lock()
 	c.conn = conn
 	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		c.conn, c.up = nil, false
-		for id, ch := range c.waiting {
-			close(ch)
-			delete(c.waiting, id)
-		}
-		c.mu.Unlock()
-	}()
+	defer c.drop(conn)
 	go func() { <-ctx.Done(); conn.Close() }()
 
 	errc := make(chan error, 1)
-	go func() { errc <- c.readLoop(r) }()
-	res, err := c.Action(ctx, map[string]string{"Action": "Login", "Username": c.User, "Secret": c.Secret, "Events": "off"})
+	go func() {
+		err := c.readLoop(r)
+		c.drop(conn) // no answer comes any more: Asterisk can go down between our login and its reply
+		errc <- err
+	}()
+	lctx, cancel := context.WithTimeout(ctx, loginWait)
+	defer cancel()
+	res, err := c.Action(lctx, map[string]string{"Action": "Login", "Username": c.User, "Secret": c.Secret, "Events": "off"})
 	if err != nil {
 		return err
 	}
@@ -106,6 +114,11 @@ func (c *Client) session(ctx context.Context) error {
 	c.up = true
 	c.mu.Unlock()
 	log.Printf("ami: connected to %s", c.Addr)
+	if c.OnEvent != nil {
+		if err := c.subscribe(ctx); err != nil {
+			log.Printf("ami: no %s events: %v", c.Event, err)
+		}
+	}
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
 	for {
@@ -123,6 +136,35 @@ func (c *Client) session(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// drop marks the connection as gone and wakes everybody who waits for an answer on it.
+func (c *Client) drop(conn net.Conn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn != conn {
+		return
+	}
+	c.conn, c.up = nil, false
+	for id, ch := range c.waiting {
+		close(ch)
+		delete(c.waiting, id)
+	}
+}
+
+// subscribe asks for the one event OnEvent wants. Asterisk 20.11 and newer match it by name; older
+// versions need a regular expression.
+func (c *Client) subscribe(ctx context.Context) error {
+	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err := c.do(sctx, map[string]string{"Action": "Filter", "Operation": "Add", "MatchCriteria": "action(include),name(" + c.Event + ")"})
+	if err != nil {
+		err = c.do(sctx, map[string]string{"Action": "Filter", "Operation": "Add", "Filter": "Event: " + c.Event})
+	}
+	if err != nil {
+		return err
+	}
+	return c.do(sctx, map[string]string{"Action": "Events", "EventMask": "call"})
 }
 
 func (c *Client) readLoop(r *bufio.Reader) error {
@@ -143,6 +185,9 @@ func (c *Client) readLoop(r *bufio.Reader) error {
 				if ch != nil {
 					ch <- pkt
 				}
+			}
+			if c.OnEvent != nil && pkt["Event"] == c.Event {
+				c.OnEvent(pkt)
 			}
 			pkt = map[string]string{}
 			continue

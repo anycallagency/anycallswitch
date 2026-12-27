@@ -21,6 +21,10 @@ async function lookups(force) {
   return state.lk;
 }
 const nameIn = (list, id) => ((list || []).find((r) => r.id === id) || {}).name || (id ? `#${id}` : "—");
+// the customer of a money, sales or call record: a link, or only the name once the customer is deleted
+const custLink = (r, cls) => (r.customer_deleted || !r.customer_id ? h("b", {}, r.customer)
+  : h("a", { class: cls || null, href: `#/customers?id=${r.customer_id}` }, cls ? h("b", {}, r.customer) : r.customer));
+const custName = (id) => ((state.lk.customers || []).some((c) => c.id === id) ? nameIn(state.lk.customers, id) : nameIn(state.lk.deleted_customers, id));
 const opts = (list, empty) => [...(empty ? [["", empty]] : []), ...(list || []).map((r) => [r.id, r.name])];
 
 // ------------------------------------------------------------------ navigation
@@ -39,6 +43,8 @@ const NAV = [
   { path: "numbers", label: "Inventory", screen: "numbers", page: pageNumbers },
   { path: "number-providers", label: "Provider", screen: "numbers", page: pageNumberProviders },
   { path: "number-pricing", label: "Custom pricing", screen: "numbers", page: pageNumberPricing },
+  { path: "ivr", label: "IVR", screen: "numbers", page: pageIvr },
+  { path: "voicemail", label: "Voicemail", screen: "numbers", page: pageVoicemail },
   { path: "kyc", label: "KYC Review", screen: "numbers", page: pageKyc },
   { group: "AI" },
   { path: "ai-setup", label: "AI Setup", screen: "ai", page: pageAiSetup },
@@ -265,6 +271,8 @@ const DESC = {
   numbers: "All numbers across providers, with lifecycle, owner and where calls go. Numbers are stocked under a provider.",
   "number-providers": "Inbound traffic and cost per number provider — what holders are charged against what the provider costs you.",
   "number-pricing": "Per-customer number prices — the highest priority, above the number's own price and the provider default.",
+  ivr: "Voice menus for incoming numbers: what callers hear, which keys they can press and where their calls go.",
+  voicemail: "Messages callers left in the IVRs of your customers.",
   kyc: "Identity documents customers sent for numbers that need them. Approve or refuse each one.",
   "ai-setup": "The voice AI provider and its API key. ElevenLabs is the default provider.",
   "ai-agents": "AI agents a number can forward to — they answer the call and the owner is billed per minute.",
@@ -302,7 +310,7 @@ const DESC = {
   "stir-certs": "Certificates used to sign outbound calls, with their expiry.",
   "stir-keys": "Signing keys behind the certificates. Key material is never sent to this page — only file details and which certificate each key pairs with.",
   "stir-identity": "Build a signed identity for a test call and see exactly what the switch produced.",
-  "stir-verify": "Verification results for signed calls that came in.",
+  "stir-verify": "Results of signature checks on incoming calls, and the authorities whose signers are believed.",
   "stir-tn": "Which numbers sign, and at which attestation level.",
   tickets: "Call-issue tickets from customers.",
   health: "Server resources and service status. Refreshes every 10 seconds.",
@@ -880,7 +888,7 @@ async function pageDashboard(root) {
     h("div", { class: "cols-2" },
       h("div", { class: "card" }, cardHead("Revenue by customer", h("span", { class: "sub" }, "today")),
         table([
-          { label: "Customer", render: (r) => h("a", { href: `#/customers?id=${r.id}` }, r.name) },
+          { label: "Customer", render: (r) => (r.deleted ? r.name : h("a", { href: `#/customers?id=${r.id}` }, r.name)) },
           { label: "Calls", num: true, render: (r) => fmtInt(r.calls) },
           { label: "Minutes", num: true, render: (r) => r.minutes },
           { label: "Revenue", num: true, render: (r) => fmtMoney(r.revenue) },
@@ -1240,10 +1248,11 @@ async function pageCustomers(root) {
         { name: "expires_on", label: "Account ends on", type: "date" },
         state.me.own_customers_only ? null : { name: "account_manager_id", label: "Account manager", type: "select", int: true, options: opts(lk.staff, "None") },
       ].filter(Boolean),
-      delete: true, deleteText: "Their SIP accounts are removed and their call records stay. This cannot be undone.",
+      delete: true, deleteText: `${CUST_DELETE} This cannot be undone.`,
     },
     importHelp: "CSV with a header row: name, email, company, phone, billing, rate_plan_id, credit_limit, max_channels…",
-    extraButtons: (load) => can("customers", "edit") ? h("button", { class: "btn", onclick: () => bulkCustomers(load) }, "Create many") : null,
+    extraButtons: (load) => h("span", { class: "row-actions" }, h("button", { class: "btn", onclick: busy(deletedCustomers) }, "Deleted"),
+      can("customers", "edit") ? h("button", { class: "btn", onclick: () => bulkCustomers(load) }, "Create many") : null),
     emptyTitle: "No customers yet.", emptyText: "Add your first customer, then give them a SIP account.",
     onNew: (load) => editCustomer(null, load),
     onRow: (r) => { location.hash = `#/customers?id=${r.id}`; },
@@ -1257,8 +1266,7 @@ async function pageCustomers(root) {
         can("billing") ? { label: "Balance", icon: "l-wallet", run: () => go("billing") } : null,
         { label: "Security", icon: "l-shield", tone: "brand", run: () => go("security") },
         ed ? { label: "Delete", icon: "l-trash", tone: "crit", run: async () => {
-          if (!await confirmBox(`Delete ${r.name}?`, "Their SIP accounts and portal login are removed. Call records and the ledger stay.", "Delete customer", true,
-            { impact: ["SIP accounts of this customer are deleted", "Portal login is removed", "Call records and money history stay"], phrase: r.name })) return;
+          if (!await confirmBox(`Delete ${r.name}?`, "This cannot be undone.", "Delete customer", true, { impact: CUST_DELETE_IMPACT, phrase: r.name })) return;
           await run(() => api("DELETE", `customers/${r.id}`), "Customer deleted."); lookups(true); load();
         } } : null,
         { label: "Manage", icon: "l-external", tone: "brand", run: () => go() },
@@ -1267,17 +1275,41 @@ async function pageCustomers(root) {
     rowMenu: (r, load) => {
       const ed = can("customers", "edit");
       return [
+        ed ? { label: "Log in as customer", disabled: r.status !== "active", onSelect: () => loginAsCustomer(r).catch(() => {}) } : null,
         can("sip") ? { label: "SIP accounts", onSelect: () => { location.hash = `#/customers?id=${r.id}&tab=sip`; } } : null,
         can("cdrs") ? { label: "Call records", onSelect: () => { location.hash = `#/customers?id=${r.id}&tab=cdr`; } } : null,
         ed ? { label: r.status === "active" ? "Suspend" : "Enable", destructive: r.status === "active", onSelect: async () => {
           const to = r.status === "active" ? "suspended" : "active";
           if (to === "suspended" && !await confirmBox(`Suspend ${r.name}?`, "All their lines stop at once. Calls in progress are not cut.", "Suspend", true,
-            { impact: ["New calls from every SIP account of this customer are refused", "Portal sign-in still works", "Balance and records are kept"] })) return;
+            { impact: ["New calls from every SIP account of this customer are refused", "They are signed out of the portal and the app and cannot sign in", "Balance and records are kept"] })) return;
           await run(() => api("PATCH", `customers/${r.id}`, { status: to }), to === "active" ? "Customer enabled." : "Customer suspended."); load();
         } } : null,
       ];
     },
   });
+}
+
+// What deleting a customer does; the server side is customer_delete.go.
+const CUST_DELETE = "Their SIP accounts, sign-ins, IVRs, recordings, voicemail, contacts, notes, tickets and KYC documents are removed, and their numbers go back to stock. Call records, payments, invoices and orders stay with the customer's name.";
+const CUST_DELETE_IMPACT = ["SIP accounts, portal and app sign-in, IVRs with their recordings and voicemail, contacts, notes, tickets and KYC documents are deleted", "Numbers go back to stock, AI plans and campaigns stop",
+  "The balance left on the account is gone: refund it first", "Call records, payments, invoices and orders stay, marked with the name and “deleted”", "The billing details on invoices and the content of campaigns, AI calls and SMS stay until you use “Erase name” under Deleted"];
+// Customers who were deleted, for whom records are kept. The name can still be erased when the person asks for it.
+async function deletedCustomers() {
+  const box = h("div");
+  const load = async () => {
+    const res = await GET("deleted-customers");
+    box.replaceChildren(table([
+      { label: "Customer", render: (r) => h("div", {}, h("b", {}, r.name), r.company ? h("div", { class: "muted small" }, r.company) : null) },
+      { label: "Deleted", render: (r) => fmtTime(r.deleted_at) },
+      { label: "By", key: "deleted_by" },
+      { label: "", render: (r) => (can("customers", "edit") && !r.erased ? h("button", { class: "btn small danger", type: "button", onclick: busy(async () => {
+        if (!await confirmBox(`Erase the name of ${r.name}?`, `Payments, invoices, orders and reports then show “Customer #${r.id}”. Invoices lose the billing details, and texts, names and numbers in campaigns, AI agents, AI calls and SMS are erased. This cannot be undone.`, "Erase name", true)) return;
+        await run(() => api("POST", `deleted-customers/${r.id}/erase`), "Name erased."); lookups(true); load();
+      }) }, "Erase name") : "") },
+    ], res.rows, { emptyTitle: "No deleted customers." }));
+  };
+  drawer("Deleted customers", box, [], { wide: true, sub: "Their call records, payments, invoices and orders are kept." });
+  await load();
 }
 
 function bulkCustomers(reload) {
@@ -1382,15 +1414,15 @@ async function customerDetail(root, id, startTab) {
       { label: "Billing", value: c.billing === "postpaid" ? "postpaid" : "prepaid" },
       c.portal_enabled && c.email ? { label: "Login", value: c.email } : { label: "Portal", value: "none", tone: "warn" }],
     actions: [
+      editable ? h("button", { class: "btn", type: "button", disabled: !active, title: active ? "Open this customer's portal, signed in as them, in a new tab (1 hour)" : "Enable the customer first",
+        onclick: busy(() => loginAsCustomer(c)) }, "Log in as customer") : null,
       editable ? h("button", { class: "btn", type: "button", onclick: () => editCustomer(c, reload) }, "Edit") : null,
       editable ? h("button", { class: "btn" + (active ? "" : " primary"), type: "button", onclick: busy(async () => {
         const to = active ? "suspended" : "active";
         if (active && !await confirmBox(`Suspend ${c.name}?`, "All their lines stop at once. Calls in progress are not cut.", "Suspend", true,
-          { impact: [`New calls from ${fmtInt(sipRes.total)} SIP account${sipRes.total === 1 ? "" : "s"} are refused`, "Portal sign-in still works", "Balance and records are kept"] })) return;
+          { impact: [`New calls from ${fmtInt(sipRes.total)} SIP account${sipRes.total === 1 ? "" : "s"} are refused`, "They are signed out of the portal and the app and cannot sign in", "Balance and records are kept"] })) return;
         await run(() => api("PATCH", `customers/${id}`, { status: to }), active ? "Customer suspended." : "Customer enabled."); reload();
       }) }, active ? "Disable" : "Enable") : null,
-      editable && c.portal_enabled && active ? h("button", { class: "btn", type: "button", title: "Open this customer's portal, signed in as them, in a new tab (1 hour)",
-        onclick: busy(() => loginAsCustomer(c)) }, "Log in as customer") : null,
       rowMenu([
         can("billing", "edit") ? { label: "Add money", onSelect: () => t.show("billing") } : null,
         { label: "Open in CDR", onSelect: () => { location.hash = `#/cdrs?customer_id=${id}`; } },
@@ -1619,9 +1651,10 @@ async function custAudit(el, c) {
 function custDelete(el, c) {
   el.replaceChildren(h("div", { class: "card card-body" },
     h("h3", { class: "form-heading" }, "Delete this customer"),
-    h("p", {}, `Deleting ${c.name} removes their SIP accounts and portal login at once. Call records and the money ledger stay, so reports still add up. This cannot be undone.`),
+    h("p", {}, `${CUST_DELETE} This cannot be undone.`),
+    h("p", { class: "muted" }, "If the customer asked for their data to be erased, the name is not kept: approve the request on System > Deletion requests, or delete here and then choose Deleted > Erase name on the customers page."),
     h("div", { class: "toolbar end" }, h("button", { class: "btn danger", onclick: busy(async () => {
-      if (!await confirmBox(`Delete ${c.name}?`, "Their SIP accounts are removed and their call records stay. This cannot be undone.", "Delete", true)) return;
+      if (!await confirmBox(`Delete ${c.name}?`, "This cannot be undone.", "Delete", true, { impact: CUST_DELETE_IMPACT })) return;
       await run(() => api("DELETE", `customers/${c.id}`), "Customer deleted."); lookups(true); location.hash = "#/customers";
     }) }, "Delete customer"))));
 }
@@ -1705,8 +1738,7 @@ async function portalTab(el, cust, reload) {
     h("div", { class: "note" }, on ? `The portal is on. ${c.name} signs in with ${c.email} at ${location.origin}/portal.` : "The portal is off. On the portal customers see their calls, balance and invoices, top up, and read their SIP settings."),
     !c.email ? h("p", { class: "bad" }, "Add an email on Details first: it is the portal sign-in.") : null,
     editable && c.email ? h("div", { class: "toolbar" },
-      on ? [c.status === "active" ? h("button", { class: "btn primary", onclick: busy(() => loginAsCustomer(c)) }, "Log in as customer") : null,
-        h("button", { class: "btn", onclick: act({ enabled: true, generate: true }, "New password made.") }, "Make a new password"),
+      on ? [h("button", { class: "btn", onclick: act({ enabled: true, generate: true }, "New password made.") }, "Make a new password"),
         h("button", { class: "btn", onclick: act({ enabled: true, generate: true, send_welcome: true }, "New password sent by email.") }, "Email a new password"),
         h("button", { class: "btn danger", onclick: act({ enabled: false }, "Portal turned off.") }, "Turn off")]
         : [h("button", { class: "btn primary", onclick: act({ enabled: true, generate: true }, "Portal turned on.") }, "Turn on and make a password"),
@@ -2355,14 +2387,14 @@ async function pagePayments(root) {
     const pend = (r) => r.status === "pending" && can("billing", "edit");
     body.replaceChildren(table([
       { label: "When", render: (r) => fmtTime(r.created_at) },
-      { label: "Customer", render: (r) => h("a", { href: `#/customers?id=${r.customer_id}` }, r.customer) },
+      { label: "Customer", render: (r) => custLink(r) },
       { label: "Method", render: (r) => r.method || r.provider },
       { label: "Reference", render: (r) => r.reference, cls: "mono" },
       { label: "Amount", num: true, render: (r) => fmtMoney(r.amount) },
       { label: "Fee", num: true, render: (r) => (Number(r.fee) ? fmtMoney(r.fee) : "") },
       { label: "Status", render: (r) => statusBadge(r.status, { pending: "Waiting", paid: "Paid", cancelled: "Rejected" }[r.status]) },
       can("billing", "edit") ? { label: "", render: (r) => r.status === "pending" ? h("span", { class: "row-actions" },
-        h("button", { class: "btn small primary", onclick: busy(async () => {
+        r.customer_deleted ? null : h("button", { class: "btn small primary", onclick: busy(async () => {
           if (!await confirmBox(`Approve ${fmtMoney(r.amount)} from ${r.customer}?`, "Only approve once the money is in your account. The balance goes up at once and a receipt is emailed.", "Approve")) return;
           await run(() => api("POST", `payments/${r.id}/approve`), "Approved and credited."); load();
         }) }, "Approve"),
@@ -2372,8 +2404,8 @@ async function pagePayments(root) {
         }) }, "Reject")) : "" } : null,
     ].filter(Boolean), rows, { card: true, toolbar: { chips, onChips, chipsAll: all.length, filterLabel: "Status" }, emptyTitle: onlyPending ? "Nothing waiting." : "No payments.",
       emptyText: onlyPending ? "Bank transfers and crypto payments customers report in the portal wait here for you to approve." : "",
-      rowMenu: (r) => [{ label: "Open customer", onSelect: () => { location.hash = `#/customers?id=${r.customer_id}`; } },
-        pend(r) ? { label: "Approve and credit", onSelect: async () => {
+      rowMenu: (r) => [r.customer_deleted ? null : { label: "Open customer", onSelect: () => { location.hash = `#/customers?id=${r.customer_id}`; } },
+        pend(r) && !r.customer_deleted ? { label: "Approve and credit", onSelect: async () => {
           if (!await confirmBox(`Approve ${fmtMoney(r.amount)} from ${r.customer}?`, "Only approve once the money is in your account. The balance goes up at once and a receipt is emailed.", "Approve", false)) return;
           await run(() => api("POST", `payments/${r.id}/approve`), "Approved and credited."); load(); } } : null,
         pend(r) ? { label: "Reject", destructive: true, onSelect: async () => {
@@ -2437,7 +2469,7 @@ async function pageInvoices(root) {
     const hadFocus = document.activeElement === q;
     body.replaceChildren(table([
       { label: "When", key: "created_at", plain: true, render: (r) => fmtTime(r.created_at) },
-      { label: "Customer", key: "customer", render: (r) => h("a", { class: "plain-link", href: `#/customers?id=${r.customer_id}` }, h("b", {}, r.customer)) },
+      { label: "Customer", key: "customer", render: (r) => custLink(r, "plain-link") },
       { label: "Type", render: (r) => kindBadge(r.kind) },
       { label: "Amount", num: true, render: (r) => signed(r.amount, 4) },
       { label: "Before", num: true, render: (r) => h("span", { class: "muted" }, fmtMoney(before(r), 4)) },
@@ -2502,7 +2534,7 @@ async function pageRefill(root) {
     const onChips = (idx) => { facet = new Set(idx.map((i) => FAC[i][0])); load(); };
     body.replaceChildren(table([
       { label: "Created", render: (r) => mono(fmtTime(r.created_at)) },
-      { label: "Customer", render: (r) => h("a", { href: `#/customers?id=${r.customer_id}` }, h("b", {}, r.customer)) },
+      { label: "Customer", render: (r) => custLink(r) },
       { label: "Type", render: (r) => kindBadge(r.kind) },
       { label: "Amount", num: true, render: (r) => signed(r.amount, 2) },
       { label: "Cur", render: () => mono("USD") },
@@ -2554,11 +2586,11 @@ async function pageVouchers(root) {
     path: "vouchers", screen: "billing", searchHint: "Search code or tag",
     intro: "Prepaid codes a customer can redeem in the portal or that you redeem for them. Each works once.",
     columns: [
-      { label: "Code", render: (r) => h("b", { class: "mono" }, r.code) },
+      { label: "Code", render: (r) => h("b", { class: "mono" }, secretText(r, "code")) },
       { label: "Amount", num: true, render: (r) => fmtMoney(r.amount) },
       { label: "Moves to plan", render: (r) => (r.rate_plan_id ? nameIn(state.lk.rate_plans, r.rate_plan_id) : "") },
       { label: "Tag", key: "tag" },
-      { label: "Used by", render: (r) => (r.used_by ? nameIn(state.lk.customers, r.used_by) : "") },
+      { label: "Used by", render: (r) => (r.used_by ? custName(r.used_by) : "") },
       { label: "Used", render: (r) => fmtTime(r.used_at) },
       { label: "Made", render: (r) => fmtDate(r.created_at) },
     ],
@@ -2688,7 +2720,7 @@ async function pageCdrs(root) {
     { key: "src", label: "From", render: (r) => noPlus(r.src), cls: "mono" },
     { key: "dst", label: "To", render: (r) => noPlus(r.dst), cls: "mono" },
     { key: "destination", label: "Destination", render: (r) => r.destination },
-    money ? { key: "carrier", label: "Carrier", hideBelow: "lg", render: (r) => (r.carrier || "") + (r.attempts > 1 ? ` (${r.attempts} tries)` : "") } : null,
+    money ? { key: "carrier", label: "Carrier", hideBelow: "lg", render: (r) => (r.carrier || "") + (r.attempts > 1 && r.direction !== "in" ? ` (${r.attempts} tries)` : "") } : null,
     { key: "disposition", label: "Result", render: (r) => statusBadge(r.disposition) },
     { key: "sip_code", label: "SIP", render: (r) => r.sip_code ?? "", cls: "mono" },
     { key: "billsec", label: "Talk", num: true, render: (r) => fmtDur(r.billsec) },
@@ -2731,7 +2763,7 @@ async function diagnose(r) {
   drawer(`Call to ${r.dst}`, h("div", {},
     h("dl", { class: "facts" },
       h("dt", {}, "Started"), h("dd", {}, fmtTime(r.started_at)),
-      h("dt", {}, "Customer"), h("dd", {}, `${r.customer} on ${r.sip_account}`),
+      h("dt", {}, "Customer"), h("dd", {}, r.sip_account ? `${r.customer} on ${r.sip_account}` : r.customer),
       h("dt", {}, "From"), h("dd", { class: "mono" }, noPlus(r.src)),
       h("dt", {}, "To"), h("dd", { class: "mono" }, `${d.dst} (${d.destination || "no name"}, prefix ${d.prefix || "none"})`),
       h("dt", {}, "Rate plan"), h("dd", {}, d.plan || "—"),
@@ -2739,7 +2771,12 @@ async function diagnose(r) {
       h("dt", {}, "Result"), h("dd", {}, statusBadge(d.disposition), d.reason ? ` ${d.reason}` : ""),
       h("dt", {}, "Talk time"), h("dd", {}, `${fmtDur(r.billsec)}, charged ${fmtMoney(r.charge, 4)}`),
       h("dt", {}, "Hung up by"), h("dd", {}, r.hangup_side || "—")),
-    money ? [h("h3", { class: "form-heading" }, "Carriers tried"),
+    (d.ivr || []).length ? [h("h3", { class: "form-heading" }, "Path through the IVR"),
+      h("div", { class: "card" }, table([
+        { label: "Time", render: (t) => fmtTime(t.started_at) },
+        { label: "What happened", render: (t) => t.note, cls: "wrap" },
+      ], d.ivr))] : null,
+    money && ((d.tries || []).length || !(d.ivr || []).length) ? [h("h3", { class: "form-heading" }, (d.tries || []).some((t) => !t.carrier) ? "What was tried" : "Carriers tried"),
       h("div", { class: "card" }, table([
         { label: "#", render: (t) => t.seq },
         { label: "Carrier", render: (t) => t.carrier },
@@ -2877,6 +2914,10 @@ async function pageBackups(root) {
   ], st);
   const body = h("div");
   const load = async () => {
+    if (!editable) { // a backup holds every password and key
+      body.replaceChildren(h("div", { class: "empty" }, h("b", {}, HIDDEN), h("p", {}, "Only staff who may change the settings can see, make and download backups.")));
+      return;
+    }
     const rows = await GET("backups");
     body.replaceChildren(table([
       { label: "File", render: (r) => h("b", { class: "mono" }, r.name) },
@@ -2884,10 +2925,10 @@ async function pageBackups(root) {
       { label: "Size", num: true, render: (r) => `${(Number(r.size) / 1048576).toFixed(2)} MB` },
       { label: "", render: (r) => h("span", { class: "row-actions" },
         h("a", { class: "btn small", href: `/api/backups/${encodeURIComponent(r.name)}` }, "Download"),
-        editable ? h("button", { class: "btn small danger", onclick: busy(async () => {
+        h("button", { class: "btn small danger", onclick: busy(async () => {
           if (!await confirmBox("Delete this backup?", `${r.name} is removed from the server.`, "Delete", true)) return;
           await run(() => api("DELETE", `backups/${encodeURIComponent(r.name)}`), "Deleted."); load();
-        }) }, "Delete") : null) },
+        }) }, "Delete")) },
     ], rows, { emptyTitle: "No backups yet.", emptyText: "The first one is made at the hour below, or press Back up now." }));
   };
   root.replaceChildren(h("div", { class: "grid" },

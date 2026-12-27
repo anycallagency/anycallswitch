@@ -15,6 +15,7 @@ import (
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/notify"
 	"anycall-switch/internal/store"
+	"anycall-switch/internal/voicemail"
 )
 
 type Runner struct {
@@ -24,6 +25,7 @@ type Runner struct {
 
 	lastArchive time.Time
 	lastBackup  string
+	lastIVR     time.Time
 }
 
 // Run ticks once a minute until ctx ends.
@@ -65,6 +67,8 @@ func (r *Runner) Tick(ctx context.Context, now time.Time) {
 	safe("security", func() error { return r.ModSecurity(ctx, now, set) })
 	safe("clients", func() error { return r.ModClients(ctx, now, set) })
 	safe("dialer", func() error { return r.ModDialer(ctx, now, set) })
+	safe("voicemail files", func() error { return voicemail.Collect(ctx, r.DB, now) })
+	safe("voicemail", func() error { return r.ModVoicemail(ctx, now, set) }) // mail, retention, unused IVR prompts (voicemail.go)
 	safe("system", func() error { return r.ModSystem(ctx, now, set) })
 	safe("stir", func() error { return r.ModStir(ctx, now, set) })
 	safe("sessions", func() error {
@@ -289,7 +293,7 @@ func (r *Runner) Check(ctx context.Context, a Alarm, now time.Time) (bool, strin
 	case "carrier_failures":
 		var tries, failed sql.NullInt64
 		if err := r.DB.QueryRowContext(ctx, `SELECT COUNT(*), SUM(dial_status NOT IN ('ANSWER','BUSY','NOANSWER','CANCEL')) FROM cdr_attempts
-			WHERE started_at >= ? AND dial_status<>'SKIPPED'`+carrierSQL, args...).Scan(&tries, &failed); err != nil {
+			WHERE started_at >= ? AND dial_status<>'SKIPPED' AND carrier_id IS NOT NULL`+carrierSQL, args...).Scan(&tries, &failed); err != nil {
 			return false, "", "", err
 		}
 		if tries.Int64 < int64(a.MinCalls) || tries.Int64 == 0 {

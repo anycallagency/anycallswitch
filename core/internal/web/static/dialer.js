@@ -127,6 +127,7 @@ async function pageAiSetup(root) {
     { name: "campaign_customers", label: "Customers may run campaigns", type: "select", options: [["1", "Yes"], ["0", "No"]] },
     { name: "campaign_max_cps", label: "Most calls per second, per campaign", type: "number", nullable: true, placeholder: d.campaign_max_cps },
     { name: "campaign_max_concurrent", label: "Most calls at once, per campaign", type: "number", nullable: true, placeholder: d.campaign_max_concurrent },
+    { name: "ivr_voice_chars_day", label: "IVR texts read out a day (characters)", type: "number", nullable: true, placeholder: d.ivr_voice_chars_day, help: "Most characters of new IVR texts the voice reads for all customers together in 24 hours, on your ElevenLabs account. 0 for none." },
     { type: "heading", label: "Web Dialer and call events" },
     { name: "webrtc_ws_url", label: "Browser WebSocket address", placeholder: d.webrtc_ws_url, help: "Leave empty: browsers connect through this panel's own address." },
     { name: "webrtc_asterisk_ws", label: "Asterisk WebSocket address", placeholder: d.webrtc_asterisk_ws },
@@ -176,7 +177,7 @@ async function pageAiSetup(root) {
   const reloadBtn = h("button", { class: "btn small", type: "button", disabled: !keyOK() || prov() === "off", onclick: busy(() => loadVoices(true)) }, "Reload voices");
   const saveBtn = edit ? h("button", { class: "btn primary small", type: "button", onclick: busy(async () => {
     const v = f.read();
-    for (const key of ["campaign_max_cps", "campaign_max_concurrent"]) v[key] = v[key] == null ? "" : String(v[key]);
+    for (const key of ["campaign_max_cps", "campaign_max_concurrent", "ivr_voice_chars_day"]) v[key] = v[key] == null ? "" : String(v[key]);
     await run(() => api("PUT", "ai/setup", v), "AI settings saved.");
     root.replaceChildren(); pageAiSetup(root);
   }) }, "Save") : null;

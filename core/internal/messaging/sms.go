@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 )
 
@@ -130,6 +131,7 @@ func Queue(ctx context.Context, db *sql.DB, m Outgoing) (Queued, error) {
 	if err := tx.Commit(); err != nil {
 		return Queued{}, err
 	}
+	dialer.Posted(m.CustomerID, price)
 	Wake()
 	return Queued{ID: id, To: num, Parts: parts, Price: price}, nil
 }
@@ -277,11 +279,12 @@ func Fail(ctx context.Context, db *sql.DB, id int64, why string) {
 		return
 	}
 	if price := dec(priceRaw); cust.Valid && price > 0 && !refunded {
-		if _, err := credit(ctx, tx, cust.Int64, price, "sms", fmt.Sprintf("Refund: SMS #%d was not sent", id), "system"); err != nil {
+		if _, err := credit(ctx, tx, cust.Int64, price, "sms", fmt.Sprintf("Refund: SMS #%d was not sent", id), "system"); err == nil {
+			refunded = true
+		} else if err != ErrNoCustomer { // a deleted customer has no balance to refund
 			log.Printf("sms %d refund: %v", id, err)
 			return
 		}
-		refunded = true
 	}
 	tx.ExecContext(ctx, `UPDATE sms_messages SET status='failed', error=?, refunded=?, done_at=UTC_TIMESTAMP() WHERE id=?`, trim(why, 255), refunded, id)
 	tx.Commit()

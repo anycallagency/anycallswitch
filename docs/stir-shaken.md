@@ -1,6 +1,6 @@
 # STIR/SHAKEN
 
-This page explains how to sign your outgoing calls with STIR/SHAKEN: what you must get first, how to set up the key and certificate, and how to check that calls are signed.
+This page explains how to sign your outgoing calls with STIR/SHAKEN: what you must get first, how to set up the key and certificate, and how to check that calls are signed. It also explains the rules of one plan, and how to check the signatures of incoming calls.
 
 ## What it is
 
@@ -19,11 +19,12 @@ Never give A to a number you have not checked. You are responsible for the level
 What the switch does and does not do:
 
 - It **signs outgoing calls** on the trunks you choose.
-- It does **not** check signatures on incoming calls. The **STIR/SHAKEN > Overview** page shows this as "OFF — NOT BUILT".
+- It **checks the signatures of incoming calls** for the plans you choose. See [Check incoming calls](#check-incoming-calls).
+- It can **refuse outgoing calls** whose caller ID you have not registered at level A or B. See [Require A or B](#require-a-or-b).
 - It does **not** sign incoming calls that are forwarded to a phone number.
 - It does not get a certificate for you.
 
-An unsigned call still goes out. Signing never blocks a call.
+An unsigned call still goes out. Signing itself never blocks a call. Only the two plan rules **Require A/B attestation** and **Inbound verification** can refuse calls, and both are off until you switch them on.
 
 ## Do you need it?
 
@@ -89,7 +90,7 @@ How the level of a call is chosen:
 
 - The caller ID is on the list and belongs to the customer who calls, or to **This switch (no customer)**: the level from the list.
 - Any other caller ID: the level in **Numbers not registered to the caller**, which is B by default and can be C.
-- The plan can lower the level. See [Rules for one plan](#rules-for-one-plan).
+- The plan can lower the level, or leave calls with a low level unsigned. See [Rules for one plan](#rules-for-one-plan).
 
 ### 4. Choose the trunks
 
@@ -136,7 +137,8 @@ The other calls are in the list with a note. These went out without a signature:
 
 | Note | What to do |
 |---|---|
-| the rate plan does not sign | The plan has **Off for this plan** on its **STIR/SHAKEN** tab |
+| the rate plan does not sign | Signing is disabled on the **STIR/SHAKEN** tab of the plan. Click **Enable signing** there |
+| level … is below the plan's level … | The plan signs only higher levels. Register the caller ID on **TN / Attestation**, or choose a lower level on the plan |
 | certificate expired | Add and activate a new certificate |
 | not a North American call | Normal for other countries while **Sign only North American calls** is on. For a call inside North America, check that both numbers have 11 digits, and that the call has a caller ID |
 | no caller number | The call had no usable caller ID. Set a caller ID on the SIP account. You see this note only when **Sign only North American calls** is off |
@@ -147,14 +149,53 @@ The signing records are kept for 30 days. You can also filter **Reports > Failed
 
 ## Rules for one plan
 
-On **Rates > Plans**, open the plan and the tab **STIR/SHAKEN**:
+On **Rates > Plans**, open the plan and the tab **STIR/SHAKEN**. Each change is saved at once and works for new calls. Customers do not see these settings.
 
-| Field | Choices |
+| Setting | Choices | Default |
+|---|---|---|
+| **Outbound signing** | **Disable signing** or **Enable signing** | Enabled |
+| The three level buttons | **A — Full**, **B — Partial** or **C — Gateway**: the lowest level that is signed | C, all calls |
+| **Highest attestation** | **As worked out (A, B or C)**, **At most B**, or **Always C** | As worked out |
+| **Require A/B attestation** | **Enable requirement** or **Disable requirement** | Off |
+| **Inbound verification** | **Enable verification** or **Disable verification** | Off |
+| **If the check fails** | **Record only**, **Refuse with SIP 403** or **Refuse with SIP 503** | Record only |
+
+The rules count for the plan that a call is priced on. This is the customer's plan, or another plan when the customer dials its tech prefix. The check of incoming calls always follows the customer's own plan.
+
+**Plans of resellers.** A reseller buys on one of your plans and makes plans of its own for its customers. A reseller's plan copies these rules once, when it is created. If you change the rules of the plan that the reseller buys on, the reseller's plans keep the old ones. Open each of them on **Rates > Plans** and change it there.
+
+### Which calls are signed
+
+**SIGNING AVAILABLE** means that the switch is ready to sign. **SIGNING NOT AVAILABLE** lists what is missing, for example a certificate. Your choices on the plan are kept, but no call is signed until that is repaired.
+
+The switch first works out the level of a call, as explained in [Set the level for each number](#3-set-the-level-for-each-number). **Highest attestation** may lower it. Then the button decides:
+
+| Button | What happens |
 |---|---|
-| **Signing** | **Use the switch setting**, or **Off for this plan** |
-| **Highest attestation** | **As worked out (A, B or C)**, **At most B**, or **Always C** |
+| **A — Full** | Only calls at level A are signed |
+| **B — Partial** | Calls at level A or B are signed. C calls are not signed |
+| **C — Gateway** | All calls are signed: A, B or C |
+
+A call that is not signed still goes out.
 
 Use **At most B** or **Always C** for customers whose caller IDs you do not check, for example other phone companies that send you their calls.
+
+The two settings must fit together. With **At most B** you cannot choose **A — Full**, because then no call would be signed. The panel tells you so and keeps the old value.
+
+### Require A or B
+
+With **Require A/B attestation** the plan refuses every outgoing call whose caller ID you have not registered.
+
+- The caller ID must be on **TN / Attestation** at level A or B, and belong to the customer who calls or to **This switch (no customer)**.
+- A caller ID that is not on the list counts as C here. This is stricter than signing, where **Numbers not registered to the caller** can give it a B.
+- The switch looks at the caller ID that is really sent, also when it comes from a caller ID pool.
+- The rule works also when signing is disabled.
+
+It applies to calls from phones, the Web Dialer, transfers, campaigns and the API. It does not apply to calls between a customer's own SIP accounts, to calls to an AI agent, or to incoming calls that are forwarded, because there the caller ID belongs to the outside caller.
+
+A refused call gets SIP code 403, costs nothing and is on **Reports > Blocked Calls** as **Caller ID not at A or B**.
+
+**Register the numbers first.** When no caller ID of the plan is registered at A or B, the panel asks before it switches the rule on, because every call on the plan would be refused.
 
 ## Renew the certificate
 
@@ -167,16 +208,87 @@ The switch warns you by email 30, 14, 7, 3 and 1 days before the certificate end
 
 When the certificate has ended, calls go out unsigned.
 
-## Check a signature you received
+## Check incoming calls
 
-**STIR/SHAKEN > Identity Verification** checks the Identity header of a call by hand, for example when a carrier says that your signature is wrong.
+The switch can check the signature of a call before the phone rings. You choose this for each plan. It then works for calls to the numbers of all customers on that plan. For other calls nothing changes.
+
+### Set it up
+
+1. Add the [trusted authorities](#trusted-authorities).
+2. On **Rates > Plans**, open the plan and the tab **STIR/SHAKEN**. Under **Inbound verification**, click **Enable verification**.
+3. Leave **If the check fails** on **Record only** for some days, and look at the results on **STIR/SHAKEN > Identity Verification**.
+4. If you want, choose **Refuse with SIP 403** or **Refuse with SIP 503**. With 403 the call is rejected. With 503 the other network may try another way.
+
+### The results
+
+| Result | Meaning | Can be refused |
+|---|---|---|
+| **PASS** | The signature is right, and a trusted authority issued the certificate of the signer | No |
+| **FAIL** | Something is wrong: the signature does not fit, it is older than 60 seconds, it was made for another caller number, the certificate has expired, or no trusted authority issued it | Yes, if you chose so |
+| **NO SIGNATURE** | The call came without a signature | No |
+| **NOT JUDGED** | The switch could not decide, for example because the certificate of the signer could not be downloaded, or because there are no trusted authorities | No |
+
+Good to know:
+
+- Many calls have no signature. They are always let through, so this check alone does not stop unwanted calls.
+- PASS means that you can find out who signed the call. It does not mean that the caller is honest. Look at the level too: with C, the signer says that they do not know the caller.
+- A signature for another called number is only noted, because toll-free and forwarded calls change that number.
+- The switch downloads the certificate of the signer from the address in the call. The server must be able to open HTTPS addresses on the internet, on ports 443 and 8443. The certificate is kept for up to one hour, or for a shorter time if that server asks for it. When a kept certificate does not fit a call, the switch asks for a newer one, at most once a minute.
+- The switch compares the signed number with the number in the SIP header `P-Asserted-Identity`, if the call has one, and with the caller's number (From). One of them must fit. If the two are different, the details say so.
+- The switch does not check whether an authority has taken back (revoked) a certificate. Such a signer can still show **PASS** until the certificate ends.
+- The first call from a signer can wait a moment longer before it rings, at most 2.5 seconds.
+- A refused call costs nothing. It is on **Reports > Blocked Calls** as **Signature check failed**.
+- Your number provider must pass the signature on to you, in the SIP header `Identity`. If all calls show **NO SIGNATURE**, ask them.
+
+After "Signature check failed:" the call record gives the reason:
+
+| Reason | Meaning |
+|---|---|
+| the signer is not trusted | No authority on your list issued the certificate. Check that your list is complete |
+| signed for another caller number | The caller's number was changed after signing, or somebody used the signature of another call |
+| not signed within the last 60 seconds | An old signature, or a wrong clock. Check that the time of your server is right |
+| the signature is wrong | The signature does not belong to the certificate |
+| the certificate has expired or is not valid yet, signed with a CA certificate | The signer uses a certificate that may not sign calls |
+| malformed token, wrong algorithm, wrong token type, two different certificate addresses | The signature is not written as the rules say |
+
+**STIR/SHAKEN > Overview** shows how many plans check calls, and the results of the last 24 hours. The results are kept for 90 days. On **Identity Verification**, use **Filters** to see only one source or one result.
+
+### Trusted authorities
+
+A signature shows who signed a call only when you trust the authority that issued the certificate. The switch has no list of its own.
+
+Where to get the list: in the United States, the Policy Administrator (STI-PA) keeps the list of approved certification authorities. Phone companies that are registered there can download it. In other countries, ask the authority that runs STIR/SHAKEN. Do not take certificates from other places: a wrong one lets false signatures pass.
+
+1. Open **STIR/SHAKEN > Identity Verification**. On the card **Trusted authorities**, click **Add**.
+2. Paste the **Certificates (PEM)**, one below the other, or choose a file. If the list has another form, take the certificates out of it first.
+3. Give a **Name** if you add only one. With several, each gets the name in its certificate.
+4. Click **Save**.
+
+You can paste a newer list over the old one. Authorities that are on the list already are left out. If one certificate cannot be used, nothing is saved, and the message says which one.
+
+The list changes from time to time, so look at the original every few months. The switch warns you 30, 7 and 1 days before an authority ends, in the same way as for [your own certificate](#renew-the-certificate). An authority that has ended no longer counts.
+
+**Remove** takes one off the list. Calls signed under it then fail the check. When the list is empty, the switch still checks the signature, but a right one shows as **NOT JUDGED**.
+
+| Message | What to do |
+|---|---|
+| … is not a CA certificate. Add the certificate of the authority, not one that signs calls. | You pasted the certificate of a phone company. Take the one of the authority |
+| … expired on … | Get the current list |
+| This contains a private key. Paste only the certificates of the authorities. | You pasted something else |
+| This authority is already on the list. | Nothing to do |
+
+## Check a signature by hand
+
+**STIR/SHAKEN > Identity Verification** also checks the Identity header of a call by hand, for example when a carrier says that your signature is wrong.
 
 1. Paste the header.
-2. Paste the certificate of the signer if you have it. The switch does not download it.
+2. Paste the certificate of the signer if you have it, with the others of its file below it. This page does not download it.
 3. Set the **Allowed age**, 60 seconds by default. An old header fails this check, which is normal.
 4. Click **Verify**.
 
-The result lists each check: the type of signature, the level, the numbers, the time, and whether the signature fits the certificate. The results are kept for 90 days.
+The result lists each check: the type of signature, the level, the numbers, the time, and whether the signature fits the certificate. The signer must come from one of your [trusted authorities](#trusted-authorities), as for incoming calls. Here the CA certificates on **STIR/SHAKEN > Certificates** count too, so that you can check a signature made with a test certificate. Without any authority, or without a certificate, a header with no fault shows **Not judged**.
+
+The results are in the list below, with the source **This page**.
 
 ## Remove keys
 

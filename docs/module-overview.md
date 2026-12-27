@@ -28,6 +28,8 @@ The menu shows only the pages your role may open, so you may see fewer. Prices a
 | **Inventory** | Every number with its provider, holder, prices and status | [Numbers](numbers.md) |
 | **Provider** | The companies your numbers come from | [Numbers](numbers.md) |
 | **Custom pricing** | Number prices for one customer. These win over other prices | [Numbers](numbers.md#prices-for-one-customer) |
+| **IVR** | Voice menus that answer the calls of a number, and their recordings | [IVR and voicemail](ivr.md) |
+| **Voicemail** | Messages callers left in the IVRs of your customers | [IVR and voicemail](ivr.md#voicemail) |
 | **KYC Review** | Identity documents waiting for your decision | [Numbers](numbers.md#kyc-identity-checks) |
 
 ## AI
@@ -156,11 +158,11 @@ Named lists that you attach to a plan or a customer. A group has no effect until
 
 | Page | What it is for | More |
 |---|---|---|
-| **Overview** | Whether calls are signed, and the latest results | [STIR/SHAKEN](stir-shaken.md) |
+| **Overview** | Whether calls are signed, whether incoming calls are checked, and the latest results | [STIR/SHAKEN](stir-shaken.md) |
 | **Certificates** | Your signing certificates | [STIR/SHAKEN](stir-shaken.md) |
 | **Private Keys** | The keys that belong to them. They are never shown | [STIR/SHAKEN](stir-shaken.md) |
 | **Identity** | Sign a test. Nothing is dialled | [STIR/SHAKEN](stir-shaken.md) |
-| **Identity Verification** | Check a signature you received | [STIR/SHAKEN](stir-shaken.md) |
+| **Identity Verification** | Results of checked incoming calls, trusted authorities, and a check by hand | [STIR/SHAKEN](stir-shaken.md) |
 | **TN / Attestation** | The numbers you sign for, and the level for each | [STIR/SHAKEN](stir-shaken.md) |
 
 ## Support
@@ -178,7 +180,7 @@ Named lists that you attach to a plan or a customer. A group has no effect until
 | **Access control** | Administrators and what each role may do | [Security](security.md#staff-accounts-and-roles) |
 | **Security Center** | Firewall, attack protection, and blocked and trusted addresses | [Firewall](firewall.md) |
 | **Abuse Reports** | Reports sent through your public abuse form | [Security](security.md#abuse-reports) |
-| **Deletion requests** | Customers who asked to delete their account. Approving removes their personal details, closes portal access and disables their SIP users | [Security](security.md#deletion-requests) |
+| **Deletion requests** | Customers who asked to delete their account. Approving deletes the customer and the name. Money records stay under a number | [Security](security.md#deletion-requests) |
 | **Settings** | General settings, the Any Call link, calls, alarms, email, the portal | [Settings](settings.md), [Any Call link](any-call-link.md) |
 | **Announcements** | News cards shown to customers in the portal | [Branding and mail](branding-and-mail.md#announcements) |
 | **Promotions** | Promo codes and the **Signup bonus** | [Branding and mail](branding-and-mail.md#promotions) |
@@ -187,11 +189,11 @@ Named lists that you attach to a plan or a customer. A group has no effect until
 | **Email templates** | The texts of the emails the switch sends | [Branding and mail](branding-and-mail.md#email-templates) |
 | **Lead Promo Email** | Promotional email to sales leads, with an unsubscribe link | [Branding and mail](branding-and-mail.md#lead-promo-email) |
 | **Telegram** | Alerts to your Telegram | [Branding and mail](branding-and-mail.md#telegram) |
-| **Recordings** | Call recording, how long files are kept, and disk space | [Call records](call-records.md#recordings) |
+| **Recordings** | Call recording, how long files and voicemail messages are kept, and disk space | [Call records](call-records.md#recordings) |
 | **System Events** | Errors and notices of the last 90 days | [Panel problems](troubleshooting-panel.md) |
 | **Audit Log** | Who changed what | [Security](security.md#audit-log-and-events) |
 | **Administrators** | Staff accounts, custom roles and API keys | [Security](security.md), [API](api.md) |
-| **Backup** | Make and download backups | [Backup](backup.md) |
+| **Backup** | Make and download backups. Only for roles that may change settings | [Backup](backup.md) |
 
 ## Customer portal
 
@@ -205,6 +207,8 @@ Customers sign in at `/portal` on your panel's address, for example `https://pan
 | Client | **Live Calls** | Sees own calls in progress |
 | Numbers | **Buy Number** | Picks a number from the catalogue. The monthly price is shown |
 | Numbers | **My Numbers** | Sees numbers held and chooses where their calls go |
+| Numbers | **IVR** | Makes voice menus for the numbers held |
+| Numbers | **Voicemail** | Listens to messages callers left |
 | Billing | **Balance** | Tops up |
 | Billing | **Wallet** | Sees money in and out, except calls |
 | Billing | **Payment Info** | Sees payment details and payments made |

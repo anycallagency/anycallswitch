@@ -12,6 +12,7 @@ import (
 
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/rating"
+	"anycall-switch/internal/store"
 )
 
 // Jurisdictions.
@@ -101,7 +102,7 @@ type flags struct {
 	npanxx, jur, surch, cid bool
 }
 
-func load(ctx context.Context, db *sql.DB) flags {
+func load(ctx context.Context, db store.Querier) flags {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
 	if time.Since(cc.at) < time.Minute && cc.set != nil {
@@ -130,7 +131,7 @@ func load(ctx context.Context, db *sql.DB) flags {
 // ---------------------------------------------------------------- jurisdiction
 
 // Lookup finds places for NPA-NXX pairs with one query on the (npa,nxx) key.
-func Lookup(ctx context.Context, db *sql.DB, pairs ...[2]string) (map[[2]string]Place, error) {
+func Lookup(ctx context.Context, db store.Querier, pairs ...[2]string) (map[[2]string]Place, error) {
 	out := map[[2]string]Place{}
 	if len(pairs) == 0 {
 		return out, nil
@@ -167,12 +168,12 @@ type Resolution struct {
 
 // Resolve decides intra / inter / indeterminate for a NANP called number.
 // ok is false when the called number is not a NANP number (no jurisdiction applies).
-func Resolve(ctx context.Context, db *sql.DB, src, dst string) (Resolution, bool, error) {
+func Resolve(ctx context.Context, db store.Querier, src, dst string) (Resolution, bool, error) {
 	f := load(ctx, db)
 	return resolve(ctx, db, f, src, dst)
 }
 
-func resolve(ctx context.Context, db *sql.DB, f flags, src, dst string) (Resolution, bool, error) {
+func resolve(ctx context.Context, db store.Querier, f flags, src, dst string) (Resolution, bool, error) {
 	var r Resolution
 	dnpa, dnxx, ok := DestNANP(dst)
 	if !ok {
@@ -284,7 +285,7 @@ type In struct {
 
 // Adjust applies NPA-NXX rates, jurisdiction prices and surcharges to a sell rate.
 // On any database error it returns the rate it was given.
-func Adjust(ctx context.Context, db *sql.DB, in In) (rating.Rate, Trace, error) {
+func Adjust(ctx context.Context, db store.Querier, in In) (rating.Rate, Trace, error) {
 	f := load(ctx, db)
 	out := in.Sell
 	tr := Trace{Method: "prefix", BaseRate: in.Sell.RatePerMin.String(), Surcharges: []Applied{}, Notes: []string{}}
@@ -449,7 +450,7 @@ type cidHit struct {
 }
 
 // cidRate finds the longest caller-ID rate on the plan that reaches dst and whose group holds the caller.
-func cidRate(ctx context.Context, db *sql.DB, plan int64, src, dst string) (cidHit, bool, error) {
+func cidRate(ctx context.Context, db store.Querier, plan int64, src, dst string) (cidHit, bool, error) {
 	var h cidHit
 	d, s := digits(dst), digits(src)
 	if d == "" || s == "" {
@@ -504,7 +505,7 @@ type rule struct {
 	npa, nxx, jurisdiction, billingType string
 }
 
-func loadRules(ctx context.Context, db *sql.DB, annex int64) ([]rule, error) {
+func loadRules(ctx context.Context, db store.Querier, annex int64) ([]rule, error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, name, kind, mode, amount, origin_cc, dest_cc, dest_prefix, npa, nxx, jurisdiction, billing_type
 		FROM surcharges s WHERE s.annex_id=? AND s.status='active'
 		AND s.version_id=(SELECT v.id FROM surcharge_versions v WHERE v.annex_id=s.annex_id AND v.state='published' ORDER BY v.version DESC LIMIT 1)

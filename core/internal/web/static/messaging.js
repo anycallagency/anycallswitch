@@ -293,7 +293,7 @@ async function pageSmsProviders(root) {
     onRow: (r) => { location.hash = `#/sms-providers?id=${r.id}`; },
     actions: () => [
       { label: "Open", icon: "l-external", run: (r) => { location.hash = `#/sms-providers?id=${r.id}`; } },
-      { label: "Webhooks", run: (r) => smsHooks(r) },
+      { label: "Webhooks", show: (r) => !r.secret_hidden, run: (r) => smsHooks(r) },
       ed ? { label: "Switch off", show: (r) => r.status === "active", run: busy(async (r) => { await run(() => api("PATCH", `sms-providers/${r.id}`, { status: "disabled" }), "Provider switched off."); reload(); }) } : null,
       ed ? { label: "Switch on", tone: "ok", show: (r) => r.status !== "active", run: busy(async (r) => { await run(() => api("PATCH", `sms-providers/${r.id}`, { status: "active" }), "Provider switched on."); reload(); }) } : null,
       ed ? { label: "Delete", icon: "l-trash", tone: "crit", run: (r) => msgRemove("sms-providers", r, `Delete ${r.name}?`, "This cannot be undone.", reload, [`${nRoutes(r.id)} route(s) through it are deleted`, "Its past texts keep their history"]) } : null,
@@ -684,7 +684,7 @@ function esimStock(pkg) {
     path: "esim-stock", screen: "messaging", noun: "codes", filter: { package_id: pkg.id }, search: "ICCID or code", confirmDelete: "Delete this code?",
     intro: "An activation code starts with LPA:1$ and is the text inside the supplier's QR code.",
     importPath: "esim-stock/import", importQuery: `?package_id=${pkg.id}`, importHelp: "CSV columns: iccid,lpa",
-    columns: [{ label: "ICCID", render: (r) => h("span", { class: "mono" }, r.iccid) }, { label: "Activation code", render: (r) => h("span", { class: "msg-clip mono" }, r.lpa) },
+    columns: [{ label: "ICCID", render: (r) => h("span", { class: "mono" }, r.iccid) }, { label: "Activation code", render: (r) => h("span", { class: "msg-clip mono" }, secretText(r, "lpa")) },
       { label: "Status", render: (r) => msgBadge(r.status) }],
     fields: [{ type: "heading", label: "Code" }, { name: "iccid", label: "ICCID", help: "Optional. The SIM's serial number." },
       { name: "lpa", label: "Activation code", required: true, placeholder: "LPA:1$smdp.example.com$ABC123", help: "Starts with LPA:1$. Sold once." }],
@@ -782,11 +782,11 @@ function esimOrderDetail(r, reload) {
   const canRefund = msgEditable() && (r.status === "ready" || r.status === "pending");
   let close;
   close = drawer(`eSIM order #${r.id}`, h("div", {},
-    r.status === "ready" ? h("img", { class: "msg-qr", src: `/api/esim/orders/${r.id}/qr.svg`, alt: "QR code to install the eSIM" }) : null,
+    r.status === "ready" && !r.secret_hidden ? h("img", { class: "msg-qr", src: `/api/esim/orders/${r.id}/qr.svg`, alt: "QR code to install the eSIM" }) : null,
     msgRow("Status", msgBadge(r.status)), msgRow("Problem", r.error), msgRow("Refund reason", r.refund_reason), msgRow("Customer", r.customer),
     msgRow("Package", `${r.package} · ${mbText(r.data_mb)} · ${r.days} days`), msgRow("Price", fmtMoney(r.price)),
     !hidePrices() ? msgRow("Profit", fmtMoney(r.profit)) : null,
-    msgRow("ICCID", r.iccid), msgRow("Activation code", r.lpa ? h("span", { class: "mono msg-break" }, r.lpa) : ""), msgRow("Supplier order", r.provider_ref),
+    msgRow("ICCID", r.iccid), msgRow("Activation code", r.lpa ? h("span", { class: "mono msg-break" }, r.lpa) : secretText(r, "lpa")), msgRow("Supplier order", r.provider_ref),
     msgRow("Bought", fmtTime(r.created_at)), msgRow("Ready", fmtTime(r.ready_at))),
   canRefund ? [h("button", { class: "btn danger", onclick: () => esimRefund(r, reload, () => close()) }, "Refund…")] : [], { sub: r.customer, status: msgBadge(r.status) });
 }
@@ -820,7 +820,7 @@ async function anycallTab(el) {
     });
     const keyRow = v.connected
       ? row("API key", st.key_error ? null : "Your Any Call account's key. Texts, numbers and eSIMs your customers buy are paid from that account's balance.",
-          h("span", { class: "mono muted" }, v.key_hint),
+          h("span", { class: "mono muted" }, v.secret_hidden ? HIDDEN : v.key_hint),
           ed ? h("button", { class: "btn xs", type: "button", onclick: (e) => {
             const r = e.currentTarget.closest(".srow-r");
             r.replaceChildren(key, h("button", { class: "btn xs primary", type: "button", onclick: connect }, "Save key"));
@@ -894,6 +894,6 @@ async function anycallNote(kind) {
   const p = (v.state || {})[kind] || {};
   const link = h("a", { href: "#/settings?tab=anycall" }, "Settings → Default provider");
   if (!v.connected) return h("div", { class: "banner" }, "Default provider: Any Call. Add your Any Call account's API key in ", link, ` and the ${kind === "sms" ? "provider, routes and prices" : "supplier and packages"} load by themselves.`);
-  if (p.status === "ready") return h("p", { class: "muted" }, `Default provider: Any Call (${v.key_hint}) · ${fmtInt(p.count)} ${kind === "sms" ? "country prices" : "packages"} loaded · `, link);
+  if (p.status === "ready") return h("p", { class: "muted" }, `Default provider: Any Call${v.key_hint ? ` (${v.key_hint})` : ""} · ${fmtInt(p.count)} ${kind === "sms" ? "country prices" : "packages"} loaded · `, link);
   return h("div", { class: "banner" }, `Default provider: Any Call — ${p.note || "loading…"} `, link);
 }

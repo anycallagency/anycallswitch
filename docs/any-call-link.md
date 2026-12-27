@@ -89,7 +89,7 @@ More in [SMS](sms.md).
 
 - The numbers that Any Call offers appear in your stock at your price.
 - A number is bought from Any Call only when a customer buys it from you, or when your staff give it to a customer. The cost is taken from your Any Call balance at that moment.
-- Calls to it are sent to your switch's public IPv4 address.
+- Calls to it are sent to your switch's public IPv4 address. If Any Call sees your switch at another address while you hold such numbers, a warning appears in **System > System Events**, because those calls may be refused.
 - Numbers you already have from another provider are left alone.
 
 More in [Numbers](numbers.md).

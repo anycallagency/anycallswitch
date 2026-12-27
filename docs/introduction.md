@@ -20,17 +20,18 @@ Your staff work in the **panel**. Your customers sign in to their own **customer
 | Customers | Prepaid and postpaid accounts, credit limits, limits on calls at once and new calls per second, their own prices | [Customers](customers.md) |
 | Phone lines | SIP accounts that sign in with a password or are trusted by IP address | [SIP users](sip-users.md) |
 | Web Dialer | Calls from the browser, for staff and customers | [Web Dialer](web-dialer.md) |
-| Customer portal | Balance, top-up, calls, prices, numbers, SMS, eSIM, tickets. You choose which sections customers see | [Customer portal](customer-portal.md) |
+| Customer portal | Balance, top-up, calls, prices, numbers, IVR, SMS, eSIM, tickets. You choose which sections customers see | [Customer portal](customer-portal.md) |
 | Prices | Rate plans, prefix prices, jurisdiction prices for North America, surcharges, CSV import | [Plans and rates](plans-and-rates.md) |
 | Routing | Trunk groups in a fixed order, cheapest first, or shared by weight. Routes by prefix and by caller ID | [Routing](routing.md) |
 | Loss protection | A carrier that costs more than your selling price is skipped (on by default) | [Price calculation](price-calculation.md) |
 | Records and reports | Every call with its result, charge, cost, and each carrier tried | [Call records](call-records.md) |
 | Money | Payments, refills, vouchers, promo codes, invoices | [Billing](billing.md) |
 | Phone numbers | Sell and rent numbers, forward inbound calls, review identity documents | [Numbers](numbers.md) |
+| IVR and voicemail | Voice menus for incoming calls, with office hours, ring groups, queues and messages | [IVR and voicemail](ivr.md) |
 | AI calling | AI agents, press-1 campaigns, contact lists, AI plans | [AI calling](ai-calling.md) |
 | SMS and eSIM | Sell messages and travel data packages | [SMS](sms.md), [eSIM](esim.md) |
 | Protection | Caller ID and number blocklists, firewall, fail2ban, sign-in history | [Security](security.md) |
-| STIR/SHAKEN | Call signing with your own certificate | [STIR/SHAKEN](stir-shaken.md) |
+| STIR/SHAKEN | Call signing with your own certificate, and signature checks on incoming calls | [STIR/SHAKEN](stir-shaken.md) |
 | Staff | Built-in and custom roles, API keys, audit log | [API](api.md) |
 
 Every screen is listed in the [module overview](module-overview.md).

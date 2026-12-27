@@ -1619,8 +1619,11 @@ async function planOverviewTab(el, plan) {
       planRow("Surcharges", "Extra charges added to calls (Billing tab).", o.surcharge ? h("b", {}, o.surcharge) : h("span", { class: "muted" }, "None")),
       planRow("Jurisdiction", "State and province rules for North American numbers.",
         Number(p.geo_enabled) ? h("span", { class: "badge ok" }, `On, ${fmtInt(o.geo_rules)} ${Number(o.geo_rules) === 1 ? "rule" : "rules"}`) : h("span", { class: "badge" }, "Off")),
-      planRow("STIR/SHAKEN", "Call signing for this plan.",
-        p.stir_mode === "off" ? h("span", { class: "badge warn" }, "Not signed") : h("span", { class: "badge ok" }, p.stir_max && p.stir_max !== "none" ? `Switch setting, at most ${p.stir_max}` : "Switch setting"))),
+      planRow("STIR/SHAKEN", "Call signing and signature checks for this plan.",
+        h("div", { class: "st-badges" }, p.stir_mode === "off" ? h("span", { class: "badge warn" }, "Not signed")
+          : h("span", { class: "badge ok" }, ["Switch setting", p.stir_max && p.stir_max !== "none" ? `at most ${p.stir_max}` : "", { A: "only A signed", B: "only A and B signed" }[p.stir_min] || ""].filter(Boolean).join(", ")),
+        Number(p.stir_require_ab) ? h("span", { class: "badge warn" }, "A/B required") : null,
+        Number(p.stir_verify) ? h("span", { class: "badge ok" }, "Incoming checked") : null))),
     h("h3", { class: "fsec", style: "margin-top:18px" }, h("span", {}, "Test a call"), h("i")),
     h("p", { class: "muted small" }, "See what a call on this plan would do: jurisdiction, price, routing rule and carriers. Nothing is dialled."),
     h("div", { style: "display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) auto;gap:8px;align-items:center" }, dst, cli, h("button", { class: "btn primary small", type: "button", onclick: check }, "Check")),
@@ -1789,17 +1792,61 @@ function planRoutesTab(el, plan, matchOn) {
   });
 }
 
-async function planStirTab(el, plan) {
+const PLAN_STIR_MIN = { A: ["A — Full", "Only calls at level A are signed."], B: ["B — Partial", "Calls at level A or B are signed. C calls are not signed."],
+  C: ["C — Gateway", "All calls are signed: A, B or C."] };
+async function planStirTab(el, plan, focus) {
   const ed = can("plans", "edit");
-  const p = await GET(`rate-plans/${plan.id}`);
+  const [p, d] = await Promise.all([GET(`rate-plans/${plan.id}`), GET(`rate-plans/${plan.id}/stir`)]);
+  const sg = d.signing || {}, vf = d.verification || {};
+  const signs = p.stir_mode !== "off", needAB = !!Number(p.stir_require_ab), checks = !!Number(p.stir_verify), min = p.stir_min || "C";
+  // save, then draw the tab again, also after a refusal. When it cannot be read again it is emptied: a control never shows what was not saved.
+  const redraw = (key) => planStirTab(el, plan, key).catch((e) => el.replaceChildren(stateFailed(e, busy(() => redraw(key)))));
+  const save = (key, vals, msg) => busy(async () => {
+    try { await planSaveRow(plan.id, vals, msg); el.closest(".scrim")?.sheetError?.(""); } finally { if (el.isConnected) await redraw(key); }
+  });
+  const pick = (key, field, val) => (v) => save(key, { [field]: val ? val(v) : v })();
+  const btn = (key, on, onText, offText, act) => ed ? h("button", { class: "btn small" + (on ? "" : " primary"), type: "button", "data-k": key, onclick: act }, on ? offText : onText) : null;
+  const sel = (key, ...a) => { const s = planSelect(...a, !ed); s.dataset.k = key; return s; };
+  const link = (path, t) => can("stir") ? h("a", { href: "#/" + path }, t) : h("b", {}, t);
+  const bdg = (tone, t) => h("span", { class: "badge " + tone }, t);
+
+  const signing = stirCard("Outbound signing", [
+    h("div", { class: "st-badges" }, bdg(signs ? "ok" : "", signs ? "Enabled" : "Disabled"), bdg(sg.available ? "ok" : "warn", sg.available ? "SIGNING AVAILABLE" : "SIGNING NOT AVAILABLE")),
+    sg.available ? null : h("div", { class: "note warn" }, "No call can be signed at the moment:", h("ul", { class: "st-why" }, (sg.blockers || []).map((b) => h("li", {}, b))), link("stir", "STIR/SHAKEN overview")),
+    h("p", {}, signs ? "Calls on this plan are signed by the switch. Select the attestation level:" : "Calls on this plan go out without a signature. When signing is enabled, this level applies:"),
+    h("div", { class: "kchips", role: "group", "aria-label": "Attestation level" }, Object.entries(PLAN_STIR_MIN).map(([k, [t]]) =>
+      h("button", { type: "button", class: "kchip", "data-k": "min-" + k, "aria-pressed": String(k === min), disabled: !ed, onclick: save("min-" + k, { stir_min: k }) }, t))),
+    h("p", { class: "st-foot" }, PLAN_STIR_MIN[min][1]),
+    planRow("Highest attestation", "A call never carries more than this. A: the customer owns the number. B: the customer is known, the number is not proven. C: gateway.",
+      sel("max", "Highest attestation", [["none", "As worked out (A, B or C)"], ["B", "At most B"], ["C", "Always C"]], p.stir_max === "A" ? "none" : p.stir_max, pick("max", "stir_max"))),
+  ], { cls: "st-rule", sub: sg.available ? `${fmtInt(sg.trunks_signing)} ${Number(sg.trunks_signing) === 1 ? "trunk signs" : "trunks sign"}` : null,
+    right: btn("mode", signs, "Enable signing", "Disable signing", save("mode", { stir_mode: signs ? "off" : "switch" }, signs ? "Signing disabled for this plan." : "Signing enabled for this plan.")) });
+
+  const setAB = save("ab", { stir_require_ab: !needAB }, needAB ? "Requirement disabled." : "Requirement enabled.");
+  const requireAB = stirCard("Require A/B attestation", [
+    h("div", { class: "st-badges" }, bdg(needAB ? "ok" : "", needAB ? "Enforced" : "Off")),
+    h("p", {}, "Calls whose caller ID is not on ", link("stir-tn", "TN / Attestation"), " at level A or B are refused with SIP 403. The number must belong to the customer who calls, or to this switch."),
+    h("p", { class: "muted" }, "A caller ID that is not on the list counts as C here. This works also when signing is disabled. Calls between a customer's own lines and forwards of incoming calls are not refused."),
+    h("p", { class: "st-foot" }, Number(d.tn_count) ? `${fmtInt(d.tn_count)} ${Number(d.tn_count) === 1 ? "caller ID" : "caller IDs"} at A or B for customers who can use this plan.` : "No caller ID at A or B for customers who can use this plan yet."),
+  ], { cls: "st-rule", right: btn("ab", needAB, "Enable requirement", "Disable requirement", async (e) => {
+    if (!needAB && !Number(d.tn_count) && !await confirmBox("Refuse every call on this plan?", "TN / Attestation has no caller ID at level A or B for customers who can use this plan, so every call on this plan would be refused. Add the caller IDs first.", "Enable anyway", true)) return;
+    await setAB(e);
+  }) });
+
+  const inbound = stirCard("Inbound verification", [
+    h("div", { class: "st-badges" }, bdg(checks ? "ok" : "", checks ? "On" : "Off")),
+    h("p", {}, "Checks the signature of calls that come in to numbers of customers on this plan, before the phone rings. Every result is kept on ", link("stir-verify", "Identity Verification"), "."),
+    h("p", { class: "muted" }, "Calls without a signature are always let through, and so are calls whose signature cannot be judged."),
+    Number(vf.trusted_cas) ? null : h("div", { class: "note" + (checks ? " warn" : "") }, "No trusted authorities are set, so the switch cannot know who signed a call and no call can pass the check. Add them on ", link("stir-verify", "Identity Verification"), "."),
+    planRow("If the check fails", "Record only: the call goes on, and the result is kept.",
+      sel("act", "If the check fails", [["none", "Record only"], ["sip403", "Refuse with SIP 403"], ["sip503", "Refuse with SIP 503"]], p.stir_verify_action || "none", pick("act", "stir_verify_action"))),
+    h("p", { class: "st-foot" }, vf.checked_24h == null ? "Last 24 hours: — (too many calls to count now)" : `Last 24 hours: ${fmtInt(vf.checked_24h)} checked, ${fmtInt(vf.failed_24h)} failed, ${fmtInt(vf.refused_24h)} refused.`),
+  ], { cls: "st-rule", right: btn("verify", checks, "Enable verification", "Disable verification", save("verify", { stir_verify: !checks }, checks ? "Verification disabled." : "Verification enabled.")) });
+
   el.replaceChildren(
-    h("p", { class: "muted intro" }, "Calls are signed when STIR/SHAKEN is on for the switch and for the carrier. Here you can stop signing for this plan, or lower the attestation its calls carry."),
-    h("div", { class: "card srows" },
-      planRow("Signing", "Off: this plan's calls go out unsigned, whatever the switch and carrier say.",
-        planSelect("Signing", [["switch", "Use the switch setting"], ["off", "Off for this plan"]], p.stir_mode, busy(async (v) => { await planSaveRow(plan.id, { stir_mode: v }); }), !ed)),
-      planRow("Highest attestation", "A: the customer owns the number. B: the customer is known, the number is not proven. C: gateway. A plan set to B never signs A.",
-        planSelect("Highest attestation", [["none", "As worked out (A, B or C)"], ["B", "At most B"], ["C", "Always C"]], p.stir_max, busy(async (v) => { await planSaveRow(plan.id, { stir_max: v }); }), !ed)),
-      planRow("Switch settings", "Certificate, keys and which carriers sign.", h("a", { class: "btn xs", href: "#/stir" }, "STIR/SHAKEN"))));
+    h("p", { class: "muted intro" }, "How calls on this plan use STIR/SHAKEN. Customers do not see these settings. ", can("stir") ? h("a", { href: "#/stir" }, "Certificate, keys and trunks") : null),
+    h("div", { class: "st-two even" }, signing, requireAB), inbound);
+  if (focus) el.querySelector(`[data-k="${focus}"]`)?.focus();
 }
 
 async function planCustomersTab(el, plan) {

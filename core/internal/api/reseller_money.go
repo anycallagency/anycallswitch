@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"anycall-switch/internal/dialer"
 	"anycall-switch/internal/money"
 	"anycall-switch/internal/rating"
+	"anycall-switch/internal/store"
 )
 
 // Reseller billing (Recharge, Refill, Transactions) and rates (Buy Rates, My Plans, Rate Simulator).
@@ -94,7 +96,7 @@ func (a *API) rpRefill(w http.ResponseWriter, r *http.Request) {
 		serverError(w, fmt.Errorf("reseller %d: %v", id, err))
 		return
 	}
-	factor := a.refillFactor(ctx, res["refill_factor"])
+	factor := refillFactor(ctx, a.DB, res["refill_factor"])
 	room, limit, unlimited := cliRefillRoom(factor, cliMoney(res["total_funded"]), cliMoney(res["refilled_total"]))
 	tiles, _ := cliRow(ctx, a.DB, `SELECT COALESCE(SUM(CASE WHEN kind='refill' THEN amount ELSE 0 END),0) AS refilled,
 		COALESCE(SUM(CASE WHEN kind='takeback' THEN -amount ELSE 0 END),0) AS taken_back,
@@ -105,7 +107,7 @@ func (a *API) rpRefill(w http.ResponseWriter, r *http.Request) {
 	}
 	tiles["room"], tiles["limit"], tiles["unlimited"], tiles["factor"] = room.String(), limit.String(), unlimited, factor
 	tiles["total_funded"], tiles["refilled_total"] = res["total_funded"], res["refilled_total"]
-	rows, _ := cliRows(ctx, a.DB, `SELECT l.id, l.kind, l.amount, l.customer_id, c.name AS customer, l.customer_balance_after, l.note, l.created_by, l.created_at
+	rows, _ := cliRows(ctx, a.DB, `SELECT l.id, l.kind, l.amount, l.customer_id, `+custNameSQL("c", "l.customer_id")+` AS customer, l.customer_balance_after, l.note, l.created_by, l.created_at
 		FROM reseller_ledger l LEFT JOIN customers c ON c.id=l.customer_id WHERE l.reseller_id=? AND l.kind IN ('refill','takeback')
 		ORDER BY l.id DESC LIMIT 200`, id)
 	custs, _ := cliRows(ctx, a.DB, `SELECT id, name, balance, billing, status FROM customers WHERE reseller_id=? ORDER BY name`, id)
@@ -164,7 +166,7 @@ func (a *API) rpRefillCreate(w http.ResponseWriter, r *http.Request) {
 	if factorRaw.Valid {
 		own = factorRaw.String
 	}
-	room, _, unlimited := cliRefillRoom(a.refillFactor(ctx, own), funded, refilled)
+	room, _, unlimited := cliRefillRoom(refillFactor(ctx, tx, own), funded, refilled)
 	delta := amt
 	if in.Action == "refill" {
 		if !unlimited && amt > room {
@@ -175,6 +177,7 @@ func (a *API) rpRefillCreate(w http.ResponseWriter, r *http.Request) {
 		var cb []byte
 		tx.QueryRowContext(ctx, `SELECT balance FROM customers WHERE id=? FOR UPDATE`, in.CustomerID).Scan(&cb)
 		have, _ := money.Parse(string(cb))
+		have = max(have-dialer.Held(in.CustomerID), 0) // what calls in progress hold is not unused
 		if amt > have {
 			fail(w, http.StatusBadRequest, fmt.Sprintf("The customer has only %s of unused credit to take back.", cliAmount(have)))
 			return
@@ -203,6 +206,7 @@ func (a *API) rpRefillCreate(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	dialer.Posted(in.CustomerID, -delta)
 	a.audit(r, nil, "reseller_"+in.Action, fmt.Sprintf("customer #%d", in.CustomerID), fmt.Sprintf("reseller #%d %s", resID, delta))
 	ok(w, map[string]any{"ok": true, "customer_balance": custAfter.String()})
 }
@@ -225,7 +229,7 @@ func (a *API) rpTransactions(w http.ResponseWriter, r *http.Request) {
 		"all": "'topup','adjust','refund','refill','takeback'"}
 	if kinds, has := walletKinds[rpTab(tab)]; has {
 		list, err := cliRows(ctx, a.DB, `SELECT CONCAT('W', l.id) AS ref, l.created_at AS at, UPPER(l.kind) AS type,
-			IF(l.kind IN ('refill','takeback'), 'customer', 'wallet') AS side, c.name AS customer, l.amount,
+			IF(l.kind IN ('refill','takeback'), 'customer', 'wallet') AS side, `+custNameSQL("c", "l.customer_id")+` AS customer, l.amount,
 			IF(l.kind IN ('refill','takeback'), NULL, l.balance_before) AS before_balance,
 			IF(l.kind IN ('refill','takeback'), l.customer_balance_after, l.balance_after) AS after_balance, l.note, l.created_by AS by_whom
 			FROM reseller_ledger l LEFT JOIN customers c ON c.id=l.customer_id
@@ -238,8 +242,9 @@ func (a *API) rpTransactions(w http.ResponseWriter, r *http.Request) {
 	}
 	if tab == "customers" {
 		list, err := cliRows(ctx, a.DB, `SELECT CONCAT('C', l.id) AS ref, l.created_at AS at, UPPER(l.kind) AS type, 'customer' AS side,
-			c.name AS customer, l.amount, NULL AS before_balance, l.balance_after AS after_balance, l.note, l.created_by AS by_whom
-			FROM ledger l JOIN customers c ON c.id=l.customer_id WHERE c.reseller_id=? AND l.created_at>=? AND l.created_at<?
+			`+custNameSQL("c", "l.customer_id")+` AS customer, l.amount, NULL AS before_balance, l.balance_after AS after_balance, l.note, l.created_by AS by_whom
+			FROM ledger l LEFT JOIN customers c ON c.id=l.customer_id LEFT JOIN deleted_customers x ON x.id=l.customer_id
+			WHERE COALESCE(c.reseller_id, x.reseller_id)=? AND l.created_at>=? AND l.created_at<?
 			ORDER BY l.id DESC LIMIT 1000`, id, from, to)
 		if err != nil {
 			serverError(w, err)
@@ -307,9 +312,9 @@ func (a *API) rpBuyRates(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- my plans
 
-func (a *API) rpBuyPlan(ctx context.Context, resID int64) (int64, error) {
+func rpBuyPlan(ctx context.Context, db store.Querier, resID int64) (int64, error) {
 	var plan sql.NullInt64
-	a.DB.QueryRowContext(ctx, `SELECT buy_plan_id FROM resellers WHERE id=?`, resID).Scan(&plan)
+	db.QueryRowContext(ctx, `SELECT buy_plan_id FROM resellers WHERE id=?`, resID).Scan(&plan)
 	if !plan.Valid {
 		return 0, badInput("Your account has no buy-rate plan yet. Ask your provider to set one.")
 	}
@@ -376,7 +381,7 @@ func (a *API) rpPlanCreate(w http.ResponseWriter, r *http.Request) {
 		a.writeError(w, err)
 		return
 	}
-	buy, err := a.rpBuyPlan(ctx, resID)
+	buy, err := rpBuyPlan(ctx, a.DB, resID)
 	if err != nil {
 		a.writeError(w, err)
 		return
@@ -389,7 +394,9 @@ func (a *API) rpPlanCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO rate_plans (name) VALUES (?)`, trimTo(slug+" · "+name, 80))
+	// the STIR/SHAKEN rules of the buy plan come along; staff may change them on the new plan afterwards
+	res, err := tx.ExecContext(ctx, `INSERT INTO rate_plans (name, `+planStirCols+`) SELECT ?, `+planStirCols+` FROM rate_plans WHERE id=?`,
+		trimTo(slug+" · "+name, 80), buy)
 	if err != nil {
 		dbError(w, err)
 		return
@@ -460,7 +467,7 @@ func (a *API) rpPlanUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var slug string
-		a.DB.QueryRowContext(ctx, `SELECT slug FROM resellers WHERE id=?`, resellerID(r)).Scan(&slug)
+		tx.QueryRowContext(ctx, `SELECT slug FROM resellers WHERE id=?`, resellerID(r)).Scan(&slug)
 		tx.ExecContext(ctx, `UPDATE rate_plans SET name=? WHERE id=?`, trimTo(slug+" · "+n, 80), rp)
 	}
 	if in.Description != nil {
@@ -480,7 +487,7 @@ func (a *API) rpPlanUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if markup != oldMarkup {
-			buy, err := a.rpBuyPlan(ctx, resellerID(r))
+			buy, err := rpBuyPlan(ctx, tx, resellerID(r))
 			if err != nil {
 				a.writeError(w, err)
 				return
@@ -507,7 +514,7 @@ func (a *API) rpPlanSync(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
-	buy, err := a.rpBuyPlan(ctx, resellerID(r))
+	buy, err := rpBuyPlan(ctx, a.DB, resellerID(r))
 	if err != nil {
 		a.writeError(w, err)
 		return
@@ -590,7 +597,7 @@ func (a *API) rpPlanRates(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		return
 	}
-	buy, _ := a.rpBuyPlan(ctx, resellerID(r))
+	buy, _ := rpBuyPlan(ctx, a.DB, resellerID(r))
 	where, args := "t.plan_id=?", []any{buy, rp}
 	if s := strings.TrimSpace(r.URL.Query().Get("q")); s != "" {
 		where, args = where+" AND (t.prefix LIKE ? OR t.description LIKE ?)", append(args, strings.TrimPrefix(s, "+")+"%", "%"+s+"%")
@@ -645,7 +652,7 @@ func (a *API) rpPlanRateUpdate(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "Enter a price per minute like 0.012.")
 			return
 		}
-		buy, _ := a.rpBuyPlan(ctx, resellerID(r))
+		buy, _ := rpBuyPlan(ctx, a.DB, resellerID(r))
 		var costRaw []byte
 		if a.DB.QueryRowContext(ctx, `SELECT rate FROM rates WHERE plan_id=? AND prefix=?`, buy, prefix).Scan(&costRaw) == nil {
 			cost, _ := money.Parse(string(costRaw))
@@ -701,7 +708,7 @@ func (a *API) rpSimulate(w http.ResponseWriter, r *http.Request) {
 	}
 	secs := int(minutes * 60)
 	out := map[string]any{"number": number, "minutes": minutes, "seconds": secs}
-	buyPlan, err := a.rpBuyPlan(ctx, resellerID(r))
+	buyPlan, err := rpBuyPlan(ctx, a.DB, resellerID(r))
 	if err != nil {
 		a.writeError(w, err)
 		return

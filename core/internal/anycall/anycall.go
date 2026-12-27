@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -54,13 +55,28 @@ type Client struct {
 	next time.Time
 }
 
+// viaIPv4 reaches Any Call over IPv4 when the server has it. Any Call sends calls for bought numbers to
+// the address the check-ins come from, and those calls run over IPv4. On a server without working IPv4
+// it falls back to the normal way, so the key check still gets through.
+var viaIPv4 = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	d := &net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if conn, err := d.DialContext(ctx, "tcp4", addr); err == nil {
+			return conn, nil
+		}
+		return d.DialContext(ctx, network, addr)
+	}
+	return t
+}()
+
 // New makes a client for the stored settings.
 func New(base, key string) *Client {
 	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" {
 		base = DefaultURL
 	}
-	return &Client{Base: base, Key: strings.TrimSpace(key), HTTP: &http.Client{Timeout: 25 * time.Second}, Gap: 600 * time.Millisecond}
+	return &Client{Base: base, Key: strings.TrimSpace(key), HTTP: &http.Client{Timeout: 25 * time.Second, Transport: viaIPv4}, Gap: 600 * time.Millisecond}
 }
 
 func (c *Client) wait(ctx context.Context) error {

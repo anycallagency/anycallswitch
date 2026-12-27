@@ -2,6 +2,7 @@ package stir
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 )
@@ -113,13 +115,33 @@ type Parsed struct {
 	sig    []byte
 }
 
+// splitHeader cuts a header value at sep, but not inside <...> or "...": an address may hold any of them.
+func splitHeader(s string, sep byte) (out []string) {
+	from, closing := 0, byte(0)
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case closing != 0:
+			if c == closing {
+				closing = 0
+			}
+		case c == '<':
+			closing = '>'
+		case c == '"':
+			closing = '"'
+		case c == sep:
+			out, from = append(out, s[from:i]), i+1
+		}
+	}
+	return append(out, s[from:])
+}
+
 // Parse decodes an Identity header (or a bare compact PASSporT) without checking the signature.
 func Parse(identity string) (*Parsed, error) {
 	identity = strings.TrimSpace(identity)
 	if i := strings.Index(strings.ToLower(identity), "identity:"); i == 0 {
 		identity = strings.TrimSpace(identity[len("identity:"):])
 	}
-	parts := strings.Split(identity, ";")
+	parts := splitHeader(identity, ';')
 	p := &Parsed{Token: strings.TrimSpace(parts[0]), Params: map[string]string{}}
 	for _, kv := range parts[1:] {
 		k, v, _ := strings.Cut(strings.TrimSpace(kv), "=")
@@ -152,44 +174,72 @@ type Check struct {
 	Note string `json:"note"`
 }
 
-// Verify checks a parsed PASSporT against a certificate. maxAge is the allowed iat skew (RFC 8224 says 60s).
-// It returns every check so the screen can show what failed.
-func Verify(p *Parsed, cert *x509.Certificate, now time.Time, maxAge time.Duration, roots *x509.CertPool) (bool, []Check) {
-	var out []Check
-	add := func(name string, ok bool, note string) { out = append(out, Check{name, ok, note}) }
-	add("Algorithm is ES256", p.Header.Alg == "ES256", p.Header.Alg)
-	add("Type is shaken PASSporT", p.Header.Ppt == "shaken" && (p.Header.Typ == "" || p.Header.Typ == "passport"), "ppt="+p.Header.Ppt+" typ="+p.Header.Typ)
+const (
+	checkAlg    = "Algorithm is ES256"
+	checkType   = "Type is shaken PASSporT"
+	checkAttest = "Attestation is A, B or C"
+	checkClaims = "Has origin, destination and origid"
+	checkInfo   = "info matches x5u"
+	checkIat    = "Signed recently (iat)"
+	checkSig    = "Signature matches the certificate"
+	checkDates  = "Certificate within its validity dates"
+	checkChain  = "Certificate chains to a trusted CA"
+)
+
+// tokenChecks are the checks that need no certificate.
+func tokenChecks(p *Parsed, now time.Time, maxAge time.Duration) []Check {
 	at := p.Claims.Attest
-	add("Attestation is A, B or C", at == "A" || at == "B" || at == "C", at)
-	add("Has origin, destination and origid", p.Claims.Orig.TN != "" && len(p.Claims.Dest.TN) > 0 && p.Claims.OrigID != "", "")
+	out := []Check{
+		{checkAlg, p.Header.Alg == "ES256", p.Header.Alg},
+		{checkType, p.Header.Ppt == "shaken" && (p.Header.Typ == "" || p.Header.Typ == "passport"), "ppt=" + p.Header.Ppt + " typ=" + p.Header.Typ},
+		{checkAttest, at == "A" || at == "B" || at == "C", at},
+		{checkClaims, p.Claims.Orig.TN != "" && len(p.Claims.Dest.TN) > 0 && p.Claims.OrigID != "", ""},
+	}
 	if info := p.Params["info"]; info != "" {
-		add("info matches x5u", info == p.Header.X5u, info)
+		out = append(out, Check{checkInfo, info == p.Header.X5u, info})
 	}
 	age := now.Sub(time.Unix(p.Claims.Iat, 0))
-	fresh := age <= maxAge && age >= -maxAge
-	add("Signed recently (iat)", fresh, fmt.Sprintf("%s ago, limit %s", age.Round(time.Second), maxAge))
-	if cert == nil {
-		add("Signature", false, "No certificate to check against.")
-		return false, out
-	}
+	return append(out, Check{checkIat, age <= maxAge && age >= -maxAge, fmt.Sprintf("%s ago, limit %s", age.Round(time.Second), maxAge)})
+}
+
+// certChecks are the signature and the dates of the certificate that made it.
+func certChecks(p *Parsed, cert *x509.Certificate, now time.Time) []Check {
 	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
 	sigOK := false
-	if ok && len(p.sig) == 64 {
+	if ok && pub.Curve == elliptic.P256() && len(p.sig) == 64 {
 		sum := sha256.Sum256([]byte(p.input))
 		sigOK = ecdsa.Verify(pub, sum[:], new(big.Int).SetBytes(p.sig[:32]), new(big.Int).SetBytes(p.sig[32:]))
 	}
-	add("Signature matches the certificate", sigOK, cert.Subject.CommonName)
-	inWindow := now.After(cert.NotBefore) && now.Before(cert.NotAfter)
-	add("Certificate within its validity dates", inWindow, cert.NotAfter.UTC().Format("2006-01-02"))
-	if roots != nil {
-		_, err := cert.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})
-		add("Certificate chains to a trusted CA", err == nil, errText(err))
+	return []Check{
+		{checkSig, sigOK, cert.Subject.CommonName},
+		{checkDates, now.After(cert.NotBefore) && now.Before(cert.NotAfter), cert.NotAfter.UTC().Format("2006-01-02")},
 	}
-	all := true
-	for _, c := range out {
-		all = all && c.OK
+}
+
+func chainCheck(cert *x509.Certificate, roots, between *x509.CertPool, now time.Time) Check {
+	_, err := cert.Verify(x509.VerifyOptions{Roots: roots, Intermediates: between, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})
+	return Check{checkChain, err == nil, errText(err)}
+}
+
+// Verify checks a parsed PASSporT by hand against certs: the signer's first, then those between it and an
+// authority. maxAge is the allowed iat skew (RFC 8224 says 60s); without roots nobody can say who signed it.
+// It returns the result and every check, so the screen can show what failed.
+func Verify(p *Parsed, certs []*x509.Certificate, now time.Time, maxAge time.Duration, roots *x509.CertPool) (string, []Check) {
+	out := tokenChecks(p, now, maxAge)
+	if len(certs) > 0 {
+		out = append(out, certChecks(p, certs[0], now)...)
+		out = append(out, Check{checkNotCA, !certs[0].IsCA, certs[0].Subject.CommonName})
+		if roots != nil {
+			out = append(out, chainCheck(certs[0], roots, between(certs), now))
+		}
 	}
-	return all, out
+	switch {
+	case !allOK(out):
+		return Fail, out
+	case len(certs) == 0 || roots == nil:
+		return Unchecked, out
+	}
+	return Pass, out
 }
 
 func errText(err error) string {
@@ -219,7 +269,16 @@ type CertInfo struct {
 	Cert        *x509.Certificate
 }
 
-var oidTNAuthList = []int{1, 3, 6, 1, 5, 5, 7, 1, 26}
+var oidTNAuthList = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 1, 26}
+
+// parseCert reads one certificate. TNAuthList is known here, although Go does not know it.
+func parseCert(der []byte) (*x509.Certificate, error) {
+	c, err := x509.ParseCertificate(der)
+	if err == nil {
+		c.UnhandledCriticalExtensions = slices.DeleteFunc(c.UnhandledCriticalExtensions, oidTNAuthList.Equal)
+	}
+	return c, err
+}
 
 // ParseCerts reads every certificate in a PEM bundle, leaf first.
 func ParseCerts(p []byte) ([]CertInfo, error) {
@@ -236,7 +295,7 @@ func ParseCerts(p []byte) ([]CertInfo, error) {
 			}
 			continue
 		}
-		c, err := x509.ParseCertificate(b.Bytes)
+		c, err := parseCert(b.Bytes)
 		if err != nil {
 			return nil, fmt.Errorf("A certificate could not be read: %v", err)
 		}

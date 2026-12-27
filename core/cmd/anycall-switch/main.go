@@ -34,6 +34,7 @@ import (
 	"anycall-switch/internal/notify"
 	"anycall-switch/internal/pjsip"
 	"anycall-switch/internal/store"
+	"anycall-switch/internal/voicemail"
 	"anycall-switch/internal/web"
 	"anycall-switch/migrations"
 	"path/filepath"
@@ -61,6 +62,9 @@ func main() {
 	}
 	for _, m := range applied {
 		log.Printf("database: applied %s", m)
+	}
+	if err := store.KeepCustomerIDs(ctx, db); err != nil {
+		log.Fatal(err)
 	}
 
 	switch flag.Arg(0) {
@@ -103,7 +107,13 @@ func main() {
 		log.Printf("pjsip: removed this server's own address from %d IP sign-in rows", n)
 	}
 
+	voicemail.Dir = cfg.VoicemailDir
 	eng := agi.New(db)
+	dialer.SetWallet(eng)
+	// calls that were up when the program stopped: their money and limits count before any new call
+	if err := eng.Load(ctx); err != nil {
+		log.Fatalf("calls in progress: %v", err)
+	}
 	go func() {
 		if err := eng.Serve(ctx, cfg.AGIListen); err != nil {
 			log.Fatalf("call engine: %v", err)
@@ -112,12 +122,15 @@ func main() {
 
 	go eng.RunStats(ctx)
 	// Licence: calls only while a valid Any Call API key is connected (internal/anycall/license.go)
+	jobs.UnbanSIP = (&api.API{Fail2ban: cfg.Fail2ban}).UnbanSIP // before the first check-in uses it
 	go anycall.RunLicense(ctx, db, version, func(c context.Context) anycall.Stats {
 		return switchStats(c, db, eng)
 	})
 
 	manager := ami.New(cfg.AMIAddr, cfg.AMIUser, cfg.AMISecret)
+	manager.OnEvent, manager.Event = eng.OnEvent, "DialEnd" // when a call was answered
 	go manager.Run(ctx)
+	go eng.RunOpen(ctx, manager)
 	sender := notify.New(db)
 	sender.TelegramAPI = cfg.TelegramAPI
 	// receipts, low-balance and every other core email go through the SMTP server list (failover, health, mail log)

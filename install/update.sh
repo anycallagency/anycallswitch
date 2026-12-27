@@ -19,6 +19,7 @@ if [ -z "$BIN_SRC" ]; then
   say "Building the new program from source"
   . "$HERE/build.sh"
   BIN_SRC="$(mktemp /var/tmp/anycall-switch.XXXXXX)"
+  trap 'rm -f "$BIN_SRC"' EXIT
   build_switch "$HERE/../core" "$BIN_SRC" || die "The build failed; nothing was changed."
   chmod 0755 "$BIN_SRC"
 fi
@@ -67,6 +68,23 @@ sed -i "s/@DB_PASS@/${DB_PASS}/g" /etc/asterisk/res_odbc.conf
 # The service cannot read Asterisk's pjsip.conf: give it the public SIP address itself.
 if [ -n "${PUBLIC_IP:-}" ] && ! grep -q '^ANYCALL_PUBLIC_IP=' /etc/anycall-switch/anycall.env; then
   echo "ANYCALL_PUBLIC_IP=${PUBLIC_IP}" >> /etc/anycall-switch/anycall.env
+fi
+
+# Asterisk records voicemail here and the switch takes it away: both must be able to write
+install -d -m 0755 /var/spool/anycall-switch
+install -d -m 2770 -o asterisk -g anycall /var/spool/anycall-switch/voicemail
+# and here it keeps the recordings it fetches from the switch; without it campaign and IVR messages stay silent
+install -d -m 0750 -o asterisk -g asterisk /var/cache/asterisk
+if ! grep -qs '^ReadWritePaths=.*/var/spool/anycall-switch' /etc/systemd/system/anycall-switch.service; then
+  install -d /etc/systemd/system/anycall-switch.service.d
+  printf '[Service]\nReadWritePaths=-/var/spool/anycall-switch\n' > /etc/systemd/system/anycall-switch.service.d/voicemail.conf
+  systemctl daemon-reload
+fi
+# the program tidies up its memory before it reaches the service's limit (an owner's own limit is left alone)
+if grep -qs '^MemoryMax=200M$' /etc/systemd/system/anycall-switch.service && ! grep -rqs 'GOMEMLIMIT=' /etc/systemd/system/anycall-switch.service /etc/systemd/system/anycall-switch.service.d; then
+  install -d /etc/systemd/system/anycall-switch.service.d
+  printf '[Service]\nEnvironment=GOMEMLIMIT=150MiB\n' > /etc/systemd/system/anycall-switch.service.d/memory.conf
+  systemctl daemon-reload
 fi
 
 # the HTTPS command (certificate, renewal, change of address)

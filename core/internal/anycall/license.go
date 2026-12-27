@@ -167,6 +167,7 @@ func checkOnce(ctx context.Context, db *sql.DB, version string, stats func(conte
 		Sig      string      `json:"sig"`
 		News     *[]NewsItem `json:"news"`    // nil when Any Call sent no news field at all
 		SIPIPs   *[]string   `json:"sip_ips"` // where Any Call's calls to numbers bought here come from
+		SeenIP   string      `json:"seen_ip"` // the address this check-in came from, as Any Call saw it
 	}
 	err := c.Call(ctx, http.MethodPost, "/switch/checkin", body, &out)
 	if err == nil {
@@ -189,6 +190,7 @@ func checkOnce(ctx context.Context, db *sql.DB, version string, stats func(conte
 		if out.News != nil {
 			storeNews(ctx, db, *out.News, true)
 		}
+		noteSeenIP(ctx, db, out.SeenIP)
 		if out.SIPIPs != nil {
 			SetProviderIPs(ctx, db, *out.SIPIPs)
 		}

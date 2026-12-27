@@ -171,7 +171,12 @@ func SyncSMS(ctx context.Context, db *sql.DB, c *Client, markup float64, enable 
 
 // installID is a random word kept in settings, put in every idempotency key so a reinstalled switch (whose
 // message and order numbers start again at 1) is never taken by Any Call for a repeat of an old request.
-func installID(ctx context.Context, db *sql.DB) string {
+type dbtx interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func installID(ctx context.Context, db dbtx) string {
 	var v string
 	db.QueryRowContext(ctx, `SELECT v FROM settings WHERE k='anycall_install_id'`).Scan(&v)
 	if len(v) >= 8 {

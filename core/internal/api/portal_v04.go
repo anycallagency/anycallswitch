@@ -42,7 +42,7 @@ func (a *API) portalV04Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/portal/security", p(a.portalSecurity))
 	mux.HandleFunc("POST /api/portal/security/sessions/{id}/end", p(a.portalSessionEnd))
 	mux.HandleFunc("POST /api/portal/security/sessions/end-others", p(a.portalSessionsEndOthers))
-	mux.HandleFunc("POST /api/portal/sip-accounts/{user}/reset", p(a.portalSIPReset))
+	mux.HandleFunc("POST /api/portal/sip-accounts/{user}/reset", p(sipEditor(a.portalSIPReset)))
 	a.portalSelfRoutes(mux) // SIP self-service, payment cancel, call recordings (portal_selfservice.go)
 
 	// staff side: which plans the portal offers, and the change requests customers send
@@ -782,7 +782,7 @@ func (a *API) portalSecurity(w http.ResponseWriter, r *http.Request) {
 			last = seen.Time
 		}
 		dev := deviceName(ua)
-		if strings.HasPrefix(ua, "Staff: ") { // "Log in as customer" from the admin panel
+		if strings.HasPrefix(ua, staffAgent) { // "Log in as customer" from the admin panel
 			dev = ua
 		}
 		out = append(out, map[string]any{"id": hash[:16], "ip": ip, "device": dev, "user_agent": ua,

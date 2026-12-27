@@ -2,6 +2,87 @@
 
 ## Unreleased
 
+- IVR: voice menus that answer the calls of a number. Staff and customers draw the way of a call: announcement,
+  menu keys, office hours, SIP account, ring group, queue with music, forward to a phone number, voicemail,
+  another IVR, or hang up. Messages are WAV files or texts read by an ElevenLabs voice, and a test call tries
+  the drawing without calling anybody. Voicemail messages are heard, downloaded and deleted on their own page,
+  can be announced by email, and are deleted after 90 days (System > Recordings). The number's price per minute
+  runs from the moment the IVR answers; a forward is billed as an outgoing call on top. Two new portal sections,
+  IVR and Voicemail, can be switched off.
+- STIR/SHAKEN rules for each plan, on the plan's **STIR/SHAKEN** tab. The lowest level that is signed can be
+  chosen: only A, A and B, or all calls as before. **Require A/B attestation** refuses outgoing calls, with SIP
+  403 and without a charge, when their caller ID is not registered at level A or B on TN / Attestation.
+- STIR/SHAKEN: incoming calls can be checked. **Inbound verification** on a plan checks the signature of calls to
+  the numbers of its customers before the phone rings, and records every result. Calls whose check fails can be
+  refused with SIP 403 or 503; calls without a signature are always let through. The authorities whose signers
+  are believed are set on STIR/SHAKEN > Identity Verification. All of this is off until you switch it on.
+- STIR/SHAKEN rules are copied to a reseller's plan when it is created. Later changes on the plan it buys on do not
+  reach the plans of resellers; change those one by one.
+- STIR/SHAKEN > Identity Verification: a check by hand now believes the same trusted authorities as the check of
+  incoming calls, and the switch's own CA certificates. Without any, or without a certificate, a header with no
+  fault shows "Not judged", and `valid` in the answer of `POST /api/stir/verify` is false. An authority pasted
+  with the certificate is no longer believed because of that.
+- Forwards of numbers, also to the failover number, now follow the customer's number rules and the areas the plan
+  allows. A forward to a number they refuse stops working after the update; the call record says why.
+- Forwards of numbers of a reseller's customers are now taken from the reseller's wallet too, like other outgoing
+  calls. Before, the reseller paid nothing for them. Tell your resellers before you update.
+- Sound files are converted with much less memory, and the updater sets a memory target for the service.
+- Security: backups can be listed, made, downloaded and deleted only by signed-in staff whose role may change
+  settings, never with an API key. Before, a read-only key could download the whole database. If you gave a
+  read-only key to somebody you do not fully trust, change your SIP, trunk and staff passwords and your keys.
+- Security: SIP and trunk passwords, addresses and keys of SMS and eSIM suppliers, webhook tokens, voucher
+  codes, eSIM activation codes and web dialer passwords are given only to people who may change that page.
+  View-only staff and read-only keys get `secret_hidden: true` and the panel shows "Hidden for your role".
+  Search no longer looks in hidden values, and saving a form without the secret keeps the stored one.
+- Deleting a customer keeps the money history: payments, transactions, receipts, invoices, sales of numbers,
+  eSIMs, texts and AI plans, bonuses and vouchers stay with the customer's name and "(deleted)", and report
+  totals do not change. This is true for one customer, several at once, a reseller's customers and deletion
+  requests. Nothing can be credited to a deleted customer any more, and an ID is never used again.
+  Unbilled AI calls of a deleted customer no longer stop the AI billing of other customers.
+- Customers page: **Deleted** lists deleted customers; **Erase name** removes the kept name on request.
+  Approving a deletion request now deletes the customer and erases the name from the records that stay.
+  Both also erase the billing details, the texts, names and numbers in campaigns, AI calls and SMS, and the
+  customer's name in the switch's own messages and events. Until then an invoice of a deleted customer still
+  prints the address, email and VAT number.
+- STIR/SHAKEN: staff who see only their own customers get only the signed calls and the checked incoming calls of
+  those. Before, the lists showed the calls of every customer. Roles that do not see buying prices no longer see
+  the trunk there.
+- Deletion requests: staff who see only their own customers see and answer only the requests of those, and
+  approving needs a role that may change customers. Before, the System page alone was enough.
+- "Log in as customer" is always on the customer's page and in the row menu of the list. It also works when the
+  customer has no portal sign-in. Before, the button was hidden then.
+- "Log in as customer" hides SIP passwords from staff whose role may not change SIP users.
+- New customers and tickets are no longer named in System Events and in the message log.
+- API: the header `Idempotency-Key` on refills (customer, trunk, provider, reseller) makes a repeated request
+  count once and return the first answer.
+- The question before suspending a customer no longer says that portal sign-in still works.
+- Calls in progress keep their record and charge when the switch or Asterisk is restarted or crashes. Each
+  answered call ends with exactly one record and one charge, also when it ends while the switch is down. After
+  a restart these calls are back in Live Calls and still count for held money and limits. If Asterisk itself
+  crashed, only the time that is certain is charged. The first update to this version still loses the records
+  of calls in progress, because the old version did not save them.
+- A call record that the database refuses no longer stops the others: its channel and spare money are free after
+  the third try, a system event tells you, and the switch keeps trying. Caller IDs with broken characters are
+  cleaned instead of refused, and texts are cut between characters.
+- Many calls of a reseller's customers that end in the same moment no longer freeze the switch for 10 seconds.
+- AI minutes of campaign calls can no longer take a prepaid balance below zero or a postpaid one past its credit
+  limit. The money
+  for the AI minutes of a campaign call is held before the agent answers, the call ends when it is used up, and
+  the campaign waits or pauses. Held money cannot be spent on numbers, eSIMs, texts or plan fees, and a direct
+  call to an agent is charged in full, also when a campaign called the same agent at that time.
+- Pages and reports of staff who see only their own customers are faster with many call records.
+- Campaigns pause when their AI agent is switched off, and finished AI calls are billed also while the AI
+  provider is set to Off.
+- The switch reconnects to Asterisk quickly after each Asterisk restart; the wait used to grow up to 30 seconds.
+  It also no longer stays disconnected for good when Asterisk stops in the middle of the login, which could
+  happen during an update: calls could then not be hung up or listened to from the panel.
+- The updater removes the program it built from /var/tmp; about 17 MB stayed there after every update.
+- Calls to numbers bought from Any Call are accepted: Any Call names the address its calls come from at each
+  check-in, and the switch trusts that address, repairs the whitelist if it was lost, and lifts a ban the
+  address got before it was known.
+- The switch talks to Any Call over IPv4 when it can, so Any Call sees the address its calls must be sent to.
+  The System page warns when that address differs from the switch's own public address.
+- System page: failed number purchases and routing problems are recorded again; their entries were lost before.
 - New installs always serve the panel over HTTPS, with a free Let's Encrypt certificate for the server's IP
   address or your domain that renews by itself. `anycall-switch-https` changes the address later.
   Updating an older install turns HTTPS on too, and resellers' connected domains get their own certificates.

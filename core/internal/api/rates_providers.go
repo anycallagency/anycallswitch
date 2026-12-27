@@ -152,6 +152,10 @@ func (a *API) rtProviderRefill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	key, done := a.idemClaim(w, r, tx, idemPrint("provider", id, amt, in.Kind, in.Reference, in.Reason, in.Note))
+	if done {
+		return
+	}
 	var balRaw string
 	if err := tx.QueryRowContext(r.Context(), `SELECT balance FROM providers WHERE id=? FOR UPDATE`, id).Scan(&balRaw); err != nil {
 		fail(w, http.StatusNotFound, "Provider not found.")
@@ -168,12 +172,17 @@ func (a *API) rtProviderRefill(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	answer := map[string]string{"balance": after.String()}
+	if err := idemStore(r.Context(), tx, key, answer); err != nil {
+		serverError(w, err)
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		serverError(w, err)
 		return
 	}
 	a.audit(r, currentUser(r), "provider_"+in.Kind, fmt.Sprintf("providers #%d", id), amt.String()+" ref "+trimTo(in.Reference, 80))
-	ok(w, map[string]string{"balance": after.String()})
+	ok(w, answer)
 }
 
 // rtProviderEntries is the provider's account: refills and adjustments, plus this month's call costs.

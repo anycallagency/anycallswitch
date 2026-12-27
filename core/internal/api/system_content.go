@@ -406,8 +406,9 @@ func (a *API) promoCustomers(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "No such code.")
 		return
 	}
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT p.customer_id, c.name, c.email, c.status, c.balance, c.currency, p.amount, p.ip, p.created_at
-		FROM promo_redemptions p JOIN customers c ON c.id=p.customer_id WHERE p.promo_id=? ORDER BY p.id DESC LIMIT 2000`, id)
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT p.customer_id, `+custNameSQL("c", "p.customer_id")+`, COALESCE(c.email,''), COALESCE(c.status,'deleted'),
+			COALESCE(c.balance,0), COALESCE(c.currency,''), p.amount, p.ip, p.created_at
+		FROM promo_redemptions p LEFT JOIN customers c ON c.id=p.customer_id WHERE p.promo_id=? ORDER BY p.id DESC LIMIT 2000`, id)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -462,7 +463,7 @@ func (a *API) portalPromo(w http.ResponseWriter, r *http.Request) {
 		// lands here on every voucher redemption: it is not a wrong guess and must not count toward the
 		// shared code/login lockout.
 		var isVoucher int
-		_ = a.DB.QueryRowContext(ctx, `SELECT 1 FROM vouchers WHERE code=? AND used_by IS NULL`, normVoucher(in.Code)).Scan(&isVoucher)
+		_ = tx.QueryRowContext(ctx, `SELECT 1 FROM vouchers WHERE code=? AND used_by IS NULL`, normVoucher(in.Code)).Scan(&isVoucher)
 		if isVoucher != 1 {
 			a.portalLim.fail(ip)
 		}

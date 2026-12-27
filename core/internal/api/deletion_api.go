@@ -83,7 +83,8 @@ func (a *API) portalDeletionCancel(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- staff side
 
 func (a *API) deletionList(w http.ResponseWriter, r *http.Request) {
-	where, args := "WHERE 1=1", []any{}
+	sw, sa := custScope(r, "d.customer_id")
+	where, args := "WHERE 1=1"+sw, append([]any{}, sa...)
 	stF, okS := rsMulti(w, r, "status", "status", rsEnum("all", "pending", "approved", "rejected", "cancelled"))
 	if !okS {
 		return
@@ -93,18 +94,19 @@ func (a *API) deletionList(w http.ResponseWriter, r *http.Request) {
 	}
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
 		l := "%" + q + "%"
-		where, args = where+" AND (c.name LIKE ? OR c.email LIKE ? OR d.reason LIKE ?)", append(args, l, l, l)
+		where, args = where+" AND ("+custNameSQL("c", "d.customer_id")+" LIKE ? OR c.email LIKE ? OR d.reason LIKE ?)", append(args, l, l, l)
 	}
 	limit := stirClamp(stirAtoiQ(r, "limit", 50), 1, 500)
 	offset := stirClamp(stirAtoiQ(r, "offset", 0), 0, 1<<30)
 	var total int
-	a.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM deletion_requests d JOIN customers c ON c.id=d.customer_id `+where, args...).Scan(&total)
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT d.id, d.customer_id, c.name, c.email, c.balance, c.status, c.portal_enabled, d.reason, d.source, d.source_detail,
+	a.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM deletion_requests d LEFT JOIN customers c ON c.id=d.customer_id `+where, args...).Scan(&total)
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT d.id, d.customer_id, `+custNameSQL("c", "d.customer_id")+`, COALESCE(c.email,''), COALESCE(c.balance,0),
+		COALESCE(c.status,'deleted'), COALESCE(c.portal_enabled,0), c.id IS NULL, d.reason, d.source, d.source_detail,
 		d.status, d.ip, d.created_at, d.decided_at, d.decided_by, d.decision_note,
 		(SELECT COUNT(*) FROM sip_accounts s WHERE s.customer_id=d.customer_id AND s.status='active'),
 		(SELECT COUNT(*) FROM dids n WHERE n.customer_id=d.customer_id),
 		(SELECT COUNT(*) FROM ledger l WHERE l.customer_id=d.customer_id AND l.paid=0)
-		FROM deletion_requests d JOIN customers c ON c.id=d.customer_id `+where+` ORDER BY d.status='pending' DESC, d.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+		FROM deletion_requests d LEFT JOIN customers c ON c.id=d.customer_id `+where+` ORDER BY d.status='pending' DESC, d.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -114,11 +116,11 @@ func (a *API) deletionList(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, cust int64
 		var name, email, bal, cst, reason, src, srcDetail, st, ip, by, note string
-		var portal bool
+		var portal, gone bool
 		var at time.Time
 		var dec sql.NullTime
 		var sips, nums, unpaid int
-		rows.Scan(&id, &cust, &name, &email, &bal, &cst, &portal, &reason, &src, &srcDetail, &st, &ip, &at, &dec, &by, &note, &sips, &nums, &unpaid)
+		rows.Scan(&id, &cust, &name, &email, &bal, &cst, &portal, &gone, &reason, &src, &srcDetail, &st, &ip, &at, &dec, &by, &note, &sips, &nums, &unpaid)
 		blockers := []string{}
 		if b, _ := strconv.ParseFloat(bal, 64); b > 0.000001 {
 			blockers = append(blockers, "Balance left on the account")
@@ -129,13 +131,13 @@ func (a *API) deletionList(w http.ResponseWriter, r *http.Request) {
 		if unpaid > 0 {
 			blockers = append(blockers, fmt.Sprintf("%d unpaid invoice(s)", unpaid))
 		}
-		out = append(out, map[string]any{"id": id, "customer_id": cust, "customer": name, "email": email, "login": email, "balance": bal,
+		out = append(out, map[string]any{"id": id, "customer_id": cust, "customer": name, "customer_deleted": gone, "email": email, "login": email, "balance": bal,
 			"customer_status": cst, "account_enabled": cst == "active", "portal_enabled": portal, "reason": reason, "source": src, "source_detail": srcDetail,
 			"status": st, "ip": ip, "created_at": at, "decided_by": by, "decision_note": note, "decided_at": nullTime(dec),
 			"sip_accounts": sips, "numbers": nums, "unpaid_invoices": unpaid, "blockers": blockers})
 	}
 	counts := map[string]int{}
-	cr, err := a.DB.QueryContext(r.Context(), `SELECT status, COUNT(*) FROM deletion_requests GROUP BY status`)
+	cr, err := a.DB.QueryContext(r.Context(), `SELECT d.status, COUNT(*) FROM deletion_requests d WHERE 1=1`+sw+` GROUP BY d.status`, sa...)
 	if err == nil {
 		for cr.Next() {
 			var s string
@@ -161,21 +163,29 @@ func (a *API) deletionDecide(approve bool) http.HandlerFunc {
 		if !readJSON(w, r, &in) {
 			return
 		}
+		if approve && !currentUser(r).can("customers", "edit") { // approving deletes the customer
+			fail(w, http.StatusForbidden, "Your role cannot delete customers.")
+			return
+		}
 		note := trimTo(strings.TrimSpace(in.Note), 255)
 		if !approve && note == "" {
 			fail(w, http.StatusBadRequest, "Tell the customer why the request is refused.")
 			return
 		}
 		ctx := r.Context()
+		var cust int64
+		if err := a.DB.QueryRowContext(ctx, `SELECT customer_id FROM deletion_requests WHERE id=?`, id).Scan(&cust); err != nil || !a.ownsCustomer(r, cust) {
+			fail(w, http.StatusNotFound, "That request does not exist.")
+			return
+		}
 		tx, err := a.DB.BeginTx(ctx, nil)
 		if err != nil {
 			serverError(w, err)
 			return
 		}
 		defer tx.Rollback()
-		var cust int64
 		var st string
-		if err := tx.QueryRowContext(ctx, `SELECT customer_id, status FROM deletion_requests WHERE id=? FOR UPDATE`, id).Scan(&cust, &st); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT status FROM deletion_requests WHERE id=? FOR UPDATE`, id).Scan(&st); err != nil {
 			fail(w, http.StatusNotFound, "That request does not exist.")
 			return
 		}
@@ -190,8 +200,9 @@ func (a *API) deletionDecide(approve bool) http.HandlerFunc {
 			return
 		}
 		if approve {
-			if err := anonymiseCustomer(r, tx, cust); err != nil {
-				serverError(w, err)
+			// the money and call history stays, without the name
+			if err := deleteCustomer(ctx, tx, cust, stirUser(r), true); err != nil {
+				a.writeError(w, err)
 				return
 			}
 		}
@@ -199,32 +210,15 @@ func (a *API) deletionDecide(approve bool) http.HandlerFunc {
 			serverError(w, err)
 			return
 		}
+		if approve {
+			if err := a.customersGone(ctx, cust); err != nil {
+				serverError(w, err)
+				return
+			}
+		}
 		a.audit(r, currentUser(r), "deletion_"+stirPick(approve, "approve", "reject"), fmt.Sprintf("customer %d", cust), note)
 		ok(w, map[string]any{"id": id, "status": status})
 	}
-}
-
-// anonymiseCustomer removes personal data and shuts access, but keeps call and money records for the books.
-func anonymiseCustomer(r *http.Request, tx *sql.Tx, cust int64) error {
-	ctx := r.Context()
-	steps := []struct {
-		q    string
-		args []any
-	}{
-		{`UPDATE customers SET name=?, email='', company='', phone='', address='', city='', country='', vat_number='', telegram_chat_id='',
-			portal_enabled=0, portal_password_hash='', status='suspended', low_balance_alert=0 WHERE id=?`, []any{fmt.Sprintf("Deleted customer #%d", cust), cust}},
-		{`DELETE FROM portal_sessions WHERE customer_id=?`, []any{cust}},
-		{`UPDATE sip_accounts SET status='disabled', secret=?, ip_allow='', callerid='' WHERE customer_id=?`, []any{randHex(24), cust}},
-		{`UPDATE dids SET customer_id=NULL, status='available', dest_type='none', sip_account_id=NULL, forward_to='' WHERE customer_id=?`, []any{cust}},
-		{`DELETE FROM stir_tns WHERE customer_id=?`, []any{cust}},
-		{`UPDATE abuse_reports SET customer_id=NULL WHERE customer_id=?`, []any{cust}},
-	}
-	for _, s := range steps {
-		if _, err := tx.ExecContext(ctx, s.q, s.args...); err != nil {
-			return fmt.Errorf("anonymise customer %d: %w", cust, err)
-		}
-	}
-	return nil
 }
 
 func randHex(n int) string {

@@ -173,7 +173,7 @@ func (a *API) resellerMe(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "Please sign in.")
 		return
 	}
-	factor := a.refillFactor(ctx, row["refill_factor"])
+	factor := refillFactor(ctx, a.DB, row["refill_factor"])
 	room, limit, unlimited := cliRefillRoom(factor, cliMoney(row["total_funded"]), cliMoney(row["refilled_total"]))
 	row["refill"] = map[string]any{"factor": factor, "limit": limit.String(), "room": room.String(), "unlimited": unlimited}
 	ok(w, row)
@@ -209,9 +209,10 @@ func (a *API) resellerDashboard(w http.ResponseWriter, r *http.Request) {
 		JOIN customers c ON c.id=s.customer_id WHERE c.reseller_id=?`, id)
 	call := `SELECT COUNT(*) AS attempts, COALESCE(SUM(d.disposition='ANSWERED'),0) AS answered,
 		COALESCE(SUM(d.disposition NOT IN ('ANSWERED','BLOCKED','ON-NET')),0) AS failed, COALESCE(SUM(d.disposition='BLOCKED'),0) AS blocked,
-		COALESCE(SUM(d.billsec),0) AS seconds FROM cdrs d JOIN customers c ON c.id=d.customer_id WHERE c.reseller_id=? AND d.started_at>=?`
-	out["today"], _ = cliRow(ctx, a.DB, call, id, today)
-	m, _ := cliRow(ctx, a.DB, call, id, month)
+		COALESCE(SUM(d.billsec),0) AS seconds FROM cdrs d WHERE d.started_at>=?
+		AND d.customer_id IN (` + withDeleted(`reseller_id=?`) + `)`
+	out["today"], _ = cliRow(ctx, a.DB, call, today, id, id)
+	m, _ := cliRow(ctx, a.DB, call, month, id, id)
 	mon, _ := cliRow(ctx, a.DB, `SELECT COALESCE(SUM(charge),0) AS revenue, COALESCE(SUM(cost),0) AS cost, COALESCE(SUM(charge-cost),0) AS margin
 		FROM reseller_charges WHERE reseller_id=? AND started_at>=?`, id, month)
 	if m != nil {
@@ -223,9 +224,9 @@ func (a *API) resellerDashboard(w http.ResponseWriter, r *http.Request) {
 	out["series"], _ = cliRows(ctx, a.DB, `SELECT DATE(started_at) AS day, COUNT(*) AS calls, COALESCE(SUM(billsec),0) AS seconds,
 		COALESCE(SUM(charge),0) AS revenue, COALESCE(SUM(cost),0) AS cost FROM reseller_charges
 		WHERE reseller_id=? AND started_at >= ? GROUP BY day ORDER BY day`, id, today.AddDate(0, 0, -13))
-	out["top"], _ = cliRows(ctx, a.DB, `SELECT c.id, c.name, COUNT(*) AS calls, COALESCE(SUM(x.charge),0) AS revenue, COALESCE(SUM(x.charge-x.cost),0) AS margin
-		FROM reseller_charges x JOIN customers c ON c.id=x.customer_id WHERE x.reseller_id=? AND x.started_at>=?
-		GROUP BY c.id, c.name ORDER BY revenue DESC LIMIT 5`, id, month)
+	out["top"], _ = cliRows(ctx, a.DB, `SELECT x.customer_id AS id, `+custNameSQL("c", "x.customer_id")+` AS name, COUNT(*) AS calls, COALESCE(SUM(x.charge),0) AS revenue, COALESCE(SUM(x.charge-x.cost),0) AS margin
+		FROM reseller_charges x LEFT JOIN customers c ON c.id=x.customer_id WHERE x.reseller_id=? AND x.started_at>=?
+		GROUP BY x.customer_id ORDER BY revenue DESC LIMIT 5`, id, month)
 	out["live"] = len(a.rpLiveRows(ctx, id))
 	ok(w, out)
 }

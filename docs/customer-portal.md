@@ -72,6 +72,8 @@ Under **Sections customers see**, each page has a switch. When it is off, the pa
 
 Hide **My SIP Users** if customers should not create or change lines themselves. The dashboard and the Web Dialer still show their lines. It is on by default.
 
+**IVR** and **Voicemail** have their own switches. Hiding **IVR** does not stop IVRs: numbers that already use one keep using it. While **Voicemail** is hidden, messages are still recorded, and only staff can listen to them.
+
 Some pages are also hidden by themselves while the service is off, for example **SMS**, **eSIM** and the AI pages.
 
 The switches apply to all customers. You cannot hide a page for one customer.
@@ -107,7 +109,7 @@ The top bar shows live calls and the balance, a search box, the translate button
 | **Dashboard** | See balance, plan, calls and spending for today, this month and all time, recent calls, and warnings such as no funds or no plan |
 | **Web Dialer** | Call from the browser. See [Web Dialer](web-dialer.md) |
 | **My SIP Users** | Create and manage lines |
-| **Live Calls** | See calls in progress. It updates every 5 seconds. They cannot hang up calls here |
+| **Live Calls** | See calls in progress, with the SIP user or the IVR and its step. It updates every 5 seconds. They cannot hang up calls here |
 
 **My SIP Users** in detail:
 
@@ -121,9 +123,11 @@ The top bar shows live calls and the balance, a search box, the translate button
 | Page | What the customer can do |
 |---|---|
 | **Buy Number** | Search numbers and buy one. The set-up fee and the first month are charged at once. Numbers that need an identity check are kept for the customer until you approve |
-| **My Numbers** | Choose where calls go: a SIP user, an IP address or another phone number, with a failover number. Upload identity documents. Give a number back |
+| **My Numbers** | Choose where calls go: a SIP user, an IVR, an IP address or another phone number, with a failover number. Upload identity documents. Give a number back |
+| **IVR** | Make voice menus for their numbers, try them with a test call, and upload recordings |
+| **Voicemail** | Listen to messages callers left in an IVR, download them, mark them as heard or new, and delete them |
 
-See [Numbers](numbers.md).
+See [Numbers](numbers.md) and [IVR and voicemail](ivr.md).
 
 ### Billing
 
@@ -232,6 +236,7 @@ Emails need a working [mail server](branding-and-mail.md#mail). Telegram can als
 
 ## Next
 
+- [IVR and voicemail](ivr.md)
 - [Customers](customers.md)
 - [Billing](billing.md)
 - [Web Dialer](web-dialer.md)

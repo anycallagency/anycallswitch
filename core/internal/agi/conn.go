@@ -4,6 +4,7 @@ package agi
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -17,7 +18,14 @@ type session struct {
 	r      *bufio.Reader
 	env    map[string]string
 	hungUp bool
-	getErr error // the last get() that got no answer (Asterisk overloaded or the line dropped)
+	hungAt time.Time // when that was noticed
+	getErr error     // the last get() that got no answer (Asterisk overloaded or the line dropped)
+	lost   error     // set for good once a command got no answer: nothing after it can be trusted
+}
+
+// clean makes a line from Asterisk text the database takes: a phone may send any bytes as its name or number.
+func clean(line string) string {
+	return strings.ToValidUTF8(strings.TrimRight(line, "\r\n"), "")
 }
 
 func newSession(c net.Conn) (*session, error) {
@@ -28,7 +36,7 @@ func newSession(c net.Conn) (*session, error) {
 		if err != nil {
 			return nil, err
 		}
-		line = strings.TrimRight(line, "\r\n")
+		line = clean(line)
 		if line == "" {
 			break
 		}
@@ -46,20 +54,31 @@ type reply struct {
 	Data   string
 }
 
+// hangupLine is what Asterisk sends, between its answers, when the caller hung up.
+const hangupLine = "HANGUP"
+
+func (s *session) gone() {
+	if !s.hungUp {
+		s.hungUp, s.hungAt = true, time.Now()
+	}
+}
+
 // cmd sends one AGI command and waits for its answer. timeout bounds the wait.
 func (s *session) cmd(timeout time.Duration, format string, args ...any) (reply, error) {
 	s.c.SetDeadline(time.Now().Add(timeout))
 	if _, err := fmt.Fprintf(s.c, format+"\n", args...); err != nil {
+		s.lost = err
 		return reply{}, err
 	}
 	for {
 		line, err := s.r.ReadString('\n')
 		if err != nil {
+			s.lost = err
 			return reply{}, err
 		}
-		line = strings.TrimRight(line, "\r\n")
-		if line == "HANGUP" { // caller hung up; Asterisk still answers our command
-			s.hungUp = true
+		line = clean(line)
+		if line == hangupLine { // caller hung up; Asterisk still answers our command
+			s.gone()
 			continue
 		}
 		if strings.HasPrefix(line, "520-") { // multi-line usage text
@@ -92,6 +111,43 @@ func parseReply(line string) reply {
 	return r
 }
 
+// idle leaves the line alone (music goes on) until the time is over or something arrives on wake.
+// It returns false when the caller hung up or the line to Asterisk is gone.
+func (s *session) idle(d time.Duration, wake <-chan struct{}) bool {
+	if s.hungUp || s.lost != nil {
+		return false
+	}
+	s.c.SetReadDeadline(time.Now().Add(d))
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-wake:
+			s.c.SetReadDeadline(time.Unix(1, 0)) // ends the read below at once
+		case <-stop:
+		}
+	}()
+	_, err := s.r.Peek(1)
+	close(stop)
+	<-stopped
+	var late net.Error
+	if errors.As(err, &late) && late.Timeout() {
+		return true
+	}
+	if err == nil {
+		s.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var line string
+		if line, err = s.r.ReadString('\n'); err == nil {
+			if clean(line) == hangupLine {
+				s.gone()
+			}
+			return !s.hungUp
+		}
+	}
+	s.lost = err
+	return false
+}
+
 // quote makes an AGI argument safe: no quotes or line breaks can leak through.
 func quote(s string) string {
 	s = strings.NewReplacer("\"", "", "\n", "", "\r", "", "\\", "").Replace(s)
@@ -106,6 +162,14 @@ func (s *session) get(expr string) string {
 		return ""
 	}
 	return r.Data
+}
+
+// dialVar reads a variable the switch put on a call it placed itself (campaigns); "" on any other call.
+func (s *session) dialVar(expr string) string {
+	if s.env["agi_context"] != "anycall-dialas" {
+		return ""
+	}
+	return s.get(expr)
 }
 
 func (s *session) set(name, value string) {

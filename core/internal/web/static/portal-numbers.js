@@ -60,7 +60,7 @@ function pnListView(root, o) {
   root.replaceChildren(...[tiles, host].filter(Boolean));
   return { load };
 }
-const pnDest = (r) => (r.dest_type === "sip" ? `SIP user ${r.sip_account}` : r.dest_type === "ip" ? `IP ${r.forward_ip}` : r.dest_type === "forward" ? `Phone ${phoneNum(r.forward_to)}` : null);
+const pnDest = (r) => (r.dest_type === "sip" ? `SIP user ${r.sip_account}` : r.dest_type === "ivr" ? `IVR: ${r.ivr || "deleted"}` : r.dest_type === "ip" ? `IP ${r.forward_ip}` : r.dest_type === "forward" ? `Phone ${phoneNum(r.forward_to)}` : null);
 
 // ------------------------------------------------------------------ My Numbers
 
@@ -107,7 +107,7 @@ async function portalNumbersPage(root, ctx) {
       chips: CHIPS.map(([label, test], i) => ({ label, count: mine.rows.filter((r) => match(r) && test(r)).length, on: chip === i, onClick: () => { chip = i; paint(); } })),
       onRefresh: reload },
       actions: [
-        { label: "Forwarding", icon: "l-external", show: (r) => ["active", "suspended", "reserved"].includes(r.status), run: (r) => setDestination(r, mine.sip_accounts, reload) },
+        { label: "Forwarding", icon: "l-external", show: (r) => ["active", "suspended", "reserved"].includes(r.status), run: (r) => setDestination(r, mine.sip_accounts, mine.ivrs || [], reload) },
         { label: "Give back", tone: "crit", run: giveBack }],
       emptyTitle: q || chip ? "Nothing matches" : "You don't hold any numbers yet",
       emptyText: q || chip ? "Clear the search or pick All." : "Buy your first number to receive calls.",
@@ -182,21 +182,27 @@ function portalNumberHistory() {
   return el;
 }
 
-/* setDestination: where a number's calls go (SIP user, IP address or phone number) and a failover number. */
-function setDestination(r, sips, reload) {
+/* setDestination: where a number's calls go (SIP user, IVR, IP address or phone number) and a failover number. */
+function setDestination(r, sips, ivrs, reload) {
+  const now = ["forward", "ip", "ivr"].includes(r.dest_type) ? r.dest_type : "sip";
+  // the IVR it goes to now can always stay, also when IVRs are switched off for customers
+  if (now === "ivr" && r.ivr && !ivrs.some((x) => x.id === r.ivr_id)) ivrs = [...ivrs, { id: r.ivr_id, name: r.ivr, ready: true }];
   const f = form([
     { type: "heading", label: "Destination" },
-    { name: "dest_type", label: "Calls go to", type: "select", options: [["sip", "My SIP user"], ["ip", "An IP address"], ["forward", "Another phone number"]],
+    { name: "dest_type", label: "Calls go to", type: "select", options: [["sip", "My SIP user"], ivrs.length ? ["ivr", "An IVR"] : null, ["ip", "An IP address"], ["forward", "Another phone number"]].filter(Boolean),
       help: "A phone number is billed as a normal outgoing call at your price." },
     { name: "sip_account_id", label: "SIP user", type: "select", int: true, search: true, options: sips.map((x) => [x.id, x.name]) },
+    acsIvr.destField(ivrs),
     { name: "forward_ip", label: "IP address", placeholder: "203.0.113.10:5060", help: "Your server or PBX. Add :port when it is not 5060." },
     { name: "forward_to", label: "Phone number", placeholder: "447700900123", help: "With country code." },
     { type: "heading", label: "Failover" },
-    { name: "failover_to", label: "Failover number", placeholder: "447700900123", help: "Optional. Rings when the SIP user or IP address does not answer, is busy or offline. Billed as an outgoing call." },
-  ], { dest_type: ["forward", "ip"].includes(r.dest_type) ? r.dest_type : "sip", sip_account_id: r.sip_account_id || (sips[0] && sips[0].id), forward_to: r.forward_to, forward_ip: r.forward_ip, failover_to: r.failover_to });
+    { name: "failover_to", label: "Failover number", placeholder: "447700900123", help: "Optional. Rings when the SIP user or IP address does not answer, is busy or offline, or when the IVR is switched off. Billed as an outgoing call." },
+  ], { dest_type: now, sip_account_id: r.sip_account_id || (sips[0] && sips[0].id), ivr_id: r.ivr_id || "", forward_to: r.forward_to, forward_ip: r.forward_ip, failover_to: r.failover_to });
+  acsIvr.destReady(f.inputs.ivr_id, ivrs, r.ivr_id);
   const sync = () => {
     const t = f.inputs.dest_type.value;
     f.inputs.sip_account_id.closest("label").hidden = t !== "sip";
+    f.inputs.ivr_id.closest("label").hidden = t !== "ivr";
     f.inputs.forward_ip.closest("label").hidden = t !== "ip";
     f.inputs.forward_to.closest("label").hidden = t !== "forward";
     f.inputs.failover_to.closest("label").hidden = t === "forward";
@@ -205,6 +211,7 @@ function setDestination(r, sips, reload) {
   const close = drawer(`Forwarding ${phoneNum(r.number)}`, f.el, [h("button", { class: "btn primary", onclick: busy(async () => {
     const v = f.read();
     if (v.dest_type === "forward") v.failover_to = "";
+    if (v.dest_type !== "ivr") v.ivr_id = 0;
     await run(() => papi("PATCH", `numbers/${r.id}`, v), "Saved."); close(); reload();
   }) }, "Save")], { sub: sips.length ? "Where this number's calls ring." : "You have no SIP user. Use an IP address or a phone number, or ask for a SIP user." });
 }
@@ -259,5 +266,8 @@ async function portalBuyNumberPage(root, ctx) {
   await lv.load();
 }
 
-// IVR menus are not part of this release; the menu does not link here.
-async function portalIvrPage(root) { root.replaceChildren(stateEmpty("Not available in this version.", "")); }
+// IVR and voicemail: the pages themselves are shared with the staff panel (ivr.js)
+const pnIvrCtx = (c) => ({ api: (m, p, b) => papi(m, p, b), base: "/api/portal/", portal: true, edit: true, customers: [], shell: c.head,
+  head: { title: c.title, sub: c.sub, badges: c.badge, right: c.actions } });
+async function portalIvrPage(root, ctx) { await acsIvr.page(root, pnIvrCtx(ctx)); }
+async function portalVoicemailPage(root, ctx) { await acsIvr.voicemail(root, pnIvrCtx(ctx)); }

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -11,13 +12,20 @@ import (
 	"anycall-switch/internal/money"
 )
 
-// custScope limits a query on a customer column to the staff member's own customers.
+// custScope limits a query on a customer column to the staff member's own customers, those since deleted
+// included: their money and call records stay.
 func custScope(r *http.Request, col string) (string, []any) {
 	u := currentUser(r)
 	if u == nil || !u.OwnOnly {
 		return "", nil
 	}
-	return " AND " + col + " IN (SELECT id FROM customers WHERE account_manager_id=?)", []any{u.ID}
+	return " AND " + col + ` IN (` + withDeleted(`account_manager_id=?`) + `)`, []any{u.ID, u.ID}
+}
+
+// withDeleted selects the ids of the customers and deleted customers a condition is true for (its values are
+// needed twice). The union is wrapped: as a plain IN (... UNION ...) MariaDB runs it again for every row.
+func withDeleted(where string) string {
+	return `SELECT id FROM (SELECT id FROM customers WHERE ` + where + ` UNION ALL SELECT id FROM deleted_customers WHERE ` + where + `) mine`
 }
 
 // hide removes buying prices and profit for roles that must not see them.
@@ -98,15 +106,16 @@ func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
 
 	top := []map[string]any{}
 	ts, ta := custScope(r, "d.customer_id")
-	trows, err := a.DB.QueryContext(ctx, `SELECT c.id, c.name, COUNT(*), ROUND(COALESCE(SUM(d.billsec),0)/60,1), COALESCE(SUM(d.charge),0)
-		FROM cdrs d JOIN customers c ON c.id=d.customer_id WHERE d.started_at >= UTC_DATE()`+ts+`
-		GROUP BY c.id, c.name ORDER BY SUM(d.charge) DESC LIMIT 5`, ta...)
+	trows, err := a.DB.QueryContext(ctx, `SELECT d.customer_id, `+custNameSQL("c", "d.customer_id")+`, c.id IS NULL, COUNT(*), ROUND(COALESCE(SUM(d.billsec),0)/60,1), COALESCE(SUM(d.charge),0)
+		FROM cdrs d LEFT JOIN customers c ON c.id=d.customer_id WHERE d.customer_id IS NOT NULL AND d.started_at >= UTC_DATE()`+ts+`
+		GROUP BY d.customer_id ORDER BY SUM(d.charge) DESC LIMIT 5`, ta...)
 	if err == nil {
 		for trows.Next() {
 			var id, n int64
 			var name, mins, chg string
-			trows.Scan(&id, &name, &n, &mins, &chg)
-			top = append(top, map[string]any{"id": id, "name": name, "calls": n, "minutes": mins, "revenue": chg})
+			var gone bool
+			trows.Scan(&id, &name, &gone, &n, &mins, &chg)
+			top = append(top, map[string]any{"id": id, "name": name, "deleted": gone, "calls": n, "minutes": mins, "revenue": chg})
 		}
 		trows.Close()
 	}
@@ -152,7 +161,7 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 	keyExpr, join := "''", ""
 	switch q.Get("by") {
 	case "customer":
-		keyExpr, join = "COALESCE(c.name,'(unknown)')", " LEFT JOIN customers c ON c.id=d.customer_id"
+		keyExpr, join = "COALESCE(NULLIF("+custNameSQL("c", "d.customer_id")+",''),'(unknown)')", " LEFT JOIN customers c ON c.id=d.customer_id"
 	case "carrier":
 		if currentUser(r).HidePrices {
 			fail(w, http.StatusForbidden, "Your role cannot see carriers.")
@@ -164,7 +173,8 @@ func (a *API) summary(w http.ResponseWriter, r *http.Request) {
 	case "destination":
 		keyExpr = "COALESCE(NULLIF(d.destination,''),'(unnamed)')"
 	case "manager":
-		keyExpr, join = "COALESCE(m.username,'(no manager)')", " LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN admin_users m ON m.id=c.account_manager_id"
+		keyExpr, join = "COALESCE(m.username,'(no manager)')", ` LEFT JOIN customers c ON c.id=d.customer_id
+			LEFT JOIN deleted_customers dc ON dc.id=d.customer_id LEFT JOIN admin_users m ON m.id=COALESCE(c.account_manager_id, dc.account_manager_id)`
 	case "plan":
 		keyExpr, join = "COALESCE(p.name,'(no plan)')", " LEFT JOIN rate_plans p ON p.id=d.rate_plan_id"
 	case "direction":
@@ -256,7 +266,7 @@ func (a *API) cdrs(w http.ResponseWriter, r *http.Request) {
 	offset := clampInt(q.Get("offset"), 0, 0, 1<<30)
 	rows, err := a.DB.QueryContext(r.Context(), `SELECT d.id, d.uniqueid, d.started_at, d.answered_at, d.ended_at, d.src, d.dst, d.prefix, d.destination,
 			d.duration, d.billsec, d.disposition, d.sip_code, d.hangup_cause, d.hangup_side, d.attempts, d.reason, d.sell_rate, d.buy_rate,
-			d.charge, d.cost, COALESCE(c.name,''), COALESCE(k.name,''), COALESCE(s.username,''), d.customer_id,
+			d.charge, d.cost, `+custNameSQL("c", "d.customer_id")+`, COALESCE(k.name,''), COALESCE(s.username,''), d.customer_id,
 			d.direction, COALESCE(n.number,'')
 		FROM `+table+` d LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN carriers k ON k.id=d.carrier_id
 		LEFT JOIN sip_accounts s ON s.id=d.sip_account_id LEFT JOIN dids n ON n.id=d.did_id
@@ -323,7 +333,7 @@ func (a *API) diagnose(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Call not found.")
 		return
 	}
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT t.seq, COALESCE(k.name,'(deleted carrier)'), t.started_at, t.seconds, t.dial_status, t.sip_code, t.hangup_cause, t.note
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT t.seq, IF(t.carrier_id IS NULL, '', COALESCE(k.name,'(deleted carrier)')), t.started_at, t.seconds, t.dial_status, t.sip_code, t.hangup_cause, t.note
 		FROM cdr_attempts t LEFT JOIN carriers k ON k.id=t.carrier_id WHERE t.uniqueid=? ORDER BY t.seq`, uid)
 	if err != nil {
 		serverError(w, err)
@@ -346,13 +356,27 @@ func (a *API) diagnose(w http.ResponseWriter, r *http.Request) {
 		}
 		tries = append(tries, t)
 	}
-	if currentUser(r).HidePrices {
-		for _, t := range tries {
+	tries, path := splitTries(tries, currentUser(r).HidePrices)
+	ok(w, map[string]any{"disposition": disp, "reason": reason, "dst": dst, "destination": dest, "prefix": prefix,
+		"sell_rate": sell, "plan": plan.String, "tries": tries, "ivr": path})
+}
+
+// splitTries parts the lines of a call's record: what was tried to connect the call, and the way through an
+// IVR. When an IVR took the call, every line without a carrier is a step of that way ("Rang alice: noanswer.").
+func splitTries(all []map[string]any, hideNames bool) (tries, path []map[string]any) {
+	menu := slices.ContainsFunc(all, func(t map[string]any) bool { return t["status"] == "IVR" })
+	tries, path = []map[string]any{}, []map[string]any{}
+	for _, t := range all {
+		switch {
+		case menu && t["carrier"] == "":
+			path = append(path, map[string]any{"seq": t["seq"], "started_at": t["started_at"], "note": t["note"]})
+			continue
+		case hideNames && t["carrier"] != "":
 			t["carrier"] = fmt.Sprintf("Carrier %v", t["seq"])
 		}
+		tries = append(tries, t)
 	}
-	ok(w, map[string]any{"disposition": disp, "reason": reason, "dst": dst, "destination": dest, "prefix": prefix,
-		"sell_rate": sell, "plan": plan.String, "tries": tries})
+	return tries, path
 }
 
 // carrierHealth counts carrier answers by SIP code since a time (the Reset button moves that time).

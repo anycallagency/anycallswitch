@@ -28,9 +28,9 @@ func init() {
 func (a *API) portalSelfRoutes(mux *http.ServeMux) {
 	p := a.portalGuard
 	mux.HandleFunc("GET /api/portal/sip-policy", p(a.portalSIPPolicy))
-	mux.HandleFunc("POST /api/portal/sip-accounts", p(a.portalSIPCreate))
-	mux.HandleFunc("PUT /api/portal/sip-accounts/{user}", p(a.portalSIPUpdate))
-	mux.HandleFunc("DELETE /api/portal/sip-accounts/{user}", p(a.portalSIPDelete))
+	mux.HandleFunc("POST /api/portal/sip-accounts", p(sipEditor(a.portalSIPCreate)))
+	mux.HandleFunc("PUT /api/portal/sip-accounts/{user}", p(sipEditor(a.portalSIPUpdate)))
+	mux.HandleFunc("DELETE /api/portal/sip-accounts/{user}", p(sipEditor(a.portalSIPDelete)))
 	mux.HandleFunc("POST /api/portal/payments/{id}/cancel", p(a.portalPaymentCancel))
 	mux.HandleFunc("GET /api/portal/calls/{id}/recording", p(a.portalRecording))
 }

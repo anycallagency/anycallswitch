@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"anycall-switch/internal/text"
 )
 
 // List filters of the system, portal and app-users endpoints take several values: name=v1,v2 (or the name
@@ -58,8 +60,8 @@ func sysIn[T any](col string, vals []T) (string, []any) {
 }
 
 func sysClip(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
+	if c := text.Cut(s, n); len(c) < len(s) {
+		return c + "…"
 	}
 	return s
 }

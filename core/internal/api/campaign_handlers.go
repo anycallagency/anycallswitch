@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/base64"
 	"encoding/csv"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -768,28 +768,8 @@ func (a *API) campAudio(w http.ResponseWriter, r *http.Request, s dscope) {
 		fail(w, http.StatusNotFound, "Campaign not found.")
 		return
 	}
-	var in struct {
-		Name string `json:"name"`
-		Data string `json:"data"`
-	}
-	if !readBody(w, r, 12<<20, &in) {
-		return
-	}
-	if i := strings.Index(in.Data, "base64,"); i >= 0 {
-		in.Data = in.Data[i+7:]
-	}
-	raw, err := base64.StdEncoding.DecodeString(in.Data)
-	if err != nil || len(raw) == 0 {
-		fail(w, http.StatusBadRequest, "The file did not arrive. Pick it again.")
-		return
-	}
-	if len(raw) > 8<<20 {
-		fail(w, http.StatusBadRequest, "The file is too large (8 MB at most).")
-		return
-	}
-	wav, secs, err := dialer.NormalizeWAV(raw)
-	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
+	in, wav, secs, good := a.readWAV(w, r, s)
+	if !good {
 		return
 	}
 	name := trimTo(strings.TrimSpace(in.Name), 120)
@@ -910,6 +890,10 @@ func (a *API) campStart(ctx context.Context, c map[string]any, now time.Time) er
 		}
 	} else if dlCount(ctx, a.DB, `SELECT COUNT(*) FROM ai_agents WHERE id=? AND sip_uri<>''`, c["agent_id"]) == 0 {
 		return badInput("The AI agent has no SIP address yet. Add it on the AI agents page.")
+	}
+	if dlCount(ctx, a.DB, `SELECT COUNT(*) FROM campaigns c JOIN ai_agents g ON g.id=IF(c.answer_with='ai', c.agent_id, IF(c.press1_action='ai', c.press1_agent_id, 0))
+		WHERE c.id=? AND g.status='disabled'`, id) > 0 {
+		return badInput("The AI agent is switched off. Enable it on the AI agents page.")
 	}
 	if dlCount(ctx, a.DB, `SELECT COUNT(*) FROM sip_accounts s JOIN customers c ON c.id=s.customer_id WHERE s.id=? AND s.status='active' AND c.status='active'`,
 		c["sip_account_id"]) == 0 {
@@ -1189,14 +1173,29 @@ func (a *API) dialerHook(w http.ResponseWriter, r *http.Request) {
 	case "nokey":
 		a.DB.ExecContext(ctx, `UPDATE campaign_calls SET note='Answered, no key pressed.' WHERE id=? AND status='answered'`, id)
 	case "ai":
-		a.DB.ExecContext(ctx, `UPDATE campaign_calls SET note='Connected to the AI agent.' WHERE id=? AND status IN ('answered','pressed')`, id)
-	case "end":
-		if status == "dialing" {
-			dialer.FinishAttempt(ctx, a.DB, id, "noanswer", "Not answered.", now)
-			break
+		// "ok <seconds>": the longest the AI leg may last; anything else: do not connect it
+		secs, err := a.Engine.StartAI(ctx, id, q.Get("ch"))
+		if err != nil {
+			log.Printf("campaign call %d: %v", id, err)
+			w.WriteHeader(http.StatusServiceUnavailable) // no text: the dialplan asks again
+			return
 		}
+		w.Header().Set("Content-Type", "text/plain")
+		if secs <= 0 {
+			w.Write([]byte("no"))
+			return
+		}
+		dialer.NoteCall(ctx, a.DB, id, "Connected to the AI agent.")
+		fmt.Fprintf(w, "ok %d", secs)
+		return
+	case "end":
 		secs, _ := strconv.Atoi(q.Get("secs"))
-		a.DB.ExecContext(ctx, `UPDATE campaign_calls SET billsec=?, finished_at=COALESCE(finished_at, ?) WHERE id=?`, max(0, min(secs, 86400)), now, id)
+		aiSecs, _ := strconv.Atoi(q.Get("ans"))
+		if err := a.Engine.EndCampaignCall(ctx, id, secs, q.Get("st"), aiSecs); err != nil {
+			log.Printf("campaign call %d: %v", id, err)
+			w.WriteHeader(http.StatusServiceUnavailable) // no text: the dialplan keeps the report for later
+			return
+		}
 	case "leg":
 		if status != "dialing" {
 			break
@@ -1234,14 +1233,5 @@ func (a *API) dialerHook(w http.ResponseWriter, r *http.Request) {
 func (a *API) dialerAudio(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	token := strings.TrimSuffix(r.PathValue("file"), ".wav")
-	var stored string
-	var audio []byte
-	err := a.DB.QueryRowContext(r.Context(), `SELECT audio_token, audio FROM campaigns WHERE id=?`, id).Scan(&stored, &audio)
-	if err != nil || len(token) < 16 || stored == "" || subtle.ConstantTimeCompare([]byte(token), []byte(stored)) != 1 || len(audio) <= 44 {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-	w.Header().Set("Content-Type", "audio/wav")
-	w.Header().Set("Cache-Control", "max-age=3600")
-	w.Write(audio)
+	a.audioForCall(w, r, token, `SELECT audio_token FROM campaigns WHERE id=?`, `SELECT audio FROM campaigns WHERE id=?`, id)
 }

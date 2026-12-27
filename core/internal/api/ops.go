@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"anycall-switch/internal/jobs"
+	"anycall-switch/internal/text"
 )
 
 // ---------------------------------------------------------------- server health
@@ -497,12 +499,19 @@ func (a *API) fail2ban(ctx context.Context, args ...string) (string, error) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
+		msg = text.Cut(msg, 200)
 		return "", fmt.Errorf("fail2ban: %v %s", err, msg)
 	}
 	return string(out), nil
+}
+
+// UnbanSIP lifts a SIP ban on an address Any Call sends calls from. No ban is not an error.
+func (a *API) UnbanSIP(ctx context.Context, ip string) {
+	uctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := a.fail2ban(uctx, "set", "asterisk", "unbanip", ip); err != nil {
+		log.Printf("numbers: could not check for a SIP ban on %s: %v", ip, err)
+	}
 }
 
 func (a *API) blockedList(w http.ResponseWriter, r *http.Request) {
@@ -704,13 +713,15 @@ func (a *API) lookups(w http.ResponseWriter, r *http.Request) {
 	cs, ca := custScope(r, "id")
 	ss, sa := custScope(r, "s.customer_id")
 	out := map[string]any{
-		"customers":    list(`SELECT id, name FROM customers WHERE 1=1`+cs+` ORDER BY name LIMIT 5000`, ca...),
-		"rate_plans":   list(`SELECT id, name FROM rate_plans ORDER BY name`),
-		"route_groups": list(`SELECT id, name FROM route_groups ORDER BY name`),
-		"staff_roles":  list(`SELECT id, name FROM staff_roles ORDER BY name`),
-		"staff":        list(`SELECT id, username FROM admin_users WHERE status='active' ORDER BY username`),
-		"sip_accounts": list(`SELECT s.id, s.username FROM sip_accounts s WHERE s.status='active'`+ss+` ORDER BY s.username LIMIT 5000`, sa...),
-		"screens":      Screens,
+		"customers": list(`SELECT id, name FROM customers WHERE 1=1`+cs+` ORDER BY name LIMIT 5000`, ca...),
+		// names for records that outlive the customer, such as used vouchers
+		"deleted_customers": list(`SELECT id, CONCAT(name,' (deleted)') FROM deleted_customers WHERE 1=1`+cs+` ORDER BY id DESC LIMIT 5000`, ca...),
+		"rate_plans":        list(`SELECT id, name FROM rate_plans ORDER BY name`),
+		"route_groups":      list(`SELECT id, name FROM route_groups ORDER BY name`),
+		"staff_roles":       list(`SELECT id, name FROM staff_roles ORDER BY name`),
+		"staff":             list(`SELECT id, username FROM admin_users WHERE status='active' ORDER BY username`),
+		"sip_accounts":      list(`SELECT s.id, s.username FROM sip_accounts s WHERE s.status='active'`+ss+` ORDER BY s.username LIMIT 5000`, sa...),
+		"screens":           Screens,
 	}
 	if !u.HidePrices && u.can("carriers", "view") {
 		out["carriers"] = list(`SELECT id, name FROM carriers ORDER BY name`)

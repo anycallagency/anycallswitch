@@ -1,6 +1,8 @@
 package api
 
 // Log in as customer: staff open a customer's portal already signed in, to see exactly what the customer sees.
+// It also works while the customer's own portal sign-in is off (portalGuard lets these sessions in).
+// SIP passwords stay hidden from staff whose role may not change SIP accounts.
 // The session is short (1 hour), is named "Staff: <user>" on the customer's Security page, and is audited.
 
 import (
@@ -9,7 +11,10 @@ import (
 	"time"
 )
 
-const staffPortalTTL = time.Hour
+const (
+	staffPortalTTL = time.Hour
+	staffAgent     = "Staff: " // starts the browser name of such a session; portalStaff reads the rest
+)
 
 func (a *API) portalLoginAs(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -23,13 +28,8 @@ func (a *API) portalLoginAs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var name, status string
-	var portal bool
-	if err := a.DB.QueryRowContext(r.Context(), `SELECT name, status, portal_enabled FROM customers WHERE id=?`, id).Scan(&name, &status, &portal); err != nil {
+	if err := a.DB.QueryRowContext(r.Context(), `SELECT name, status FROM customers WHERE id=?`, id).Scan(&name, &status); err != nil {
 		fail(w, http.StatusNotFound, "Unknown customer.")
-		return
-	}
-	if !portal {
-		fail(w, http.StatusConflict, "The portal is off for this customer. Turn it on under Portal first.")
 		return
 	}
 	if status != "active" {
@@ -42,8 +42,8 @@ func (a *API) portalLoginAs(w http.ResponseWriter, r *http.Request) {
 		who = u.Username
 	}
 	token := newToken()
-	if _, err := a.DB.ExecContext(r.Context(), `INSERT INTO portal_sessions (token_hash, customer_id, ip, user_agent, last_seen, expires_at) VALUES (?,?,?,?,UTC_TIMESTAMP(),?)`,
-		hashToken(token), id, clientIP(r), trimTo("Staff: "+who, 200), time.Now().UTC().Add(staffPortalTTL)); err != nil {
+	if _, err := a.DB.ExecContext(r.Context(), `INSERT INTO portal_sessions (token_hash, customer_id, ip, user_agent, last_seen, expires_at, hide_sip) VALUES (?,?,?,?,UTC_TIMESTAMP(),?,?)`,
+		hashToken(token), id, clientIP(r), trimTo(staffAgent+who, 200), time.Now().UTC().Add(staffPortalTTL), !showSecrets(r, "sip")); err != nil {
 		serverError(w, err)
 		return
 	}

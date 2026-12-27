@@ -57,7 +57,11 @@ func (a *API) portalRoutes(mux *http.ServeMux) {
 
 type portalKey int
 
-const custKey portalKey = 1
+const (
+	custKey    portalKey = 1
+	hideSIPKey portalKey = 2
+	staffKey   portalKey = 3
+)
 
 func portalCustomer(r *http.Request) int64 {
 	id, _ := r.Context().Value(custKey).(int64)
@@ -72,9 +76,12 @@ func (a *API) portalGuard(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		var id int64
-		err = a.DB.QueryRowContext(r.Context(), `SELECT c.id FROM portal_sessions s JOIN customers c ON c.id=s.customer_id
-			WHERE s.token_hash=? AND s.expires_at > UTC_TIMESTAMP() AND c.portal_enabled=1 AND c.status='active'`, hashToken(c.Value)).Scan(&id)
-		if err != nil {
+		var hideSIP, portalOn bool
+		var agent string
+		err = a.DB.QueryRowContext(r.Context(), `SELECT c.id, s.hide_sip, s.user_agent, c.portal_enabled FROM portal_sessions s JOIN customers c ON c.id=s.customer_id
+			WHERE s.token_hash=? AND s.expires_at > UTC_TIMESTAMP() AND c.status='active'`, hashToken(c.Value)).Scan(&id, &hideSIP, &agent, &portalOn)
+		staff, isStaff := strings.CutPrefix(agent, staffAgent)
+		if err != nil || !portalOn && !isStaff { // staff may look into the portal of a customer who has no sign-in
 			fail(w, http.StatusUnauthorized, "Your session ended. Please sign in again.")
 			return
 		}
@@ -89,7 +96,34 @@ func (a *API) portalGuard(next http.HandlerFunc) http.HandlerFunc {
 			fail(w, http.StatusForbidden, "This part of the portal is switched off. Ask support if you need it.")
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), custKey, id)))
+		ctx := context.WithValue(r.Context(), custKey, id)
+		if hideSIP {
+			ctx = context.WithValue(ctx, hideSIPKey, true)
+		}
+		if isStaff {
+			ctx = context.WithValue(ctx, staffKey, staff)
+		}
+		next(w, r.WithContext(ctx))
+	}
+}
+
+// sipHidden says that staff without the right to change SIP accounts opened this portal: they get no SIP password.
+func sipHidden(r *http.Request) bool { return r.Context().Value(hideSIPKey) != nil }
+
+// portalStaff is the username of the staff who opened this portal, or "" for the customer.
+func portalStaff(r *http.Request) string {
+	name, _ := r.Context().Value(staffKey).(string)
+	return name
+}
+
+// sipEditor refuses such staff: a new password would be shown to them.
+func sipEditor(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if sipHidden(r) {
+			fail(w, http.StatusForbidden, "Your role cannot change SIP accounts.")
+			return
+		}
+		next(w, r)
 	}
 }
 
@@ -258,6 +292,9 @@ func (a *API) portalSIP(w http.ResponseWriter, r *http.Request) {
 			"tech_prefix": tech, "status": status, "server": host, "port": 5060, "max_channels": chans, "created_at": created}
 		if auth == "password" {
 			row["secret"] = secret
+			if sipHidden(r) {
+				row["secret"], row["secret_hidden"] = "", true
+			}
 		}
 		out = append(out, row)
 	}
@@ -589,7 +626,14 @@ func (a *API) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 		case o.AmountTotal != cents(a1+f1):
 			log.Printf("stripe webhook: payment %d paid %d cents, expected %d", pid, o.AmountTotal, cents(a1+f1))
 		default:
-			if err := a.settlePayment(r.Context(), pid, o.ID, "stripe"); err != nil && !errors.Is(err, errAlreadyPaid) {
+			err := a.settlePayment(r.Context(), pid, o.ID, "stripe")
+			if errors.Is(err, errCustomerGone) {
+				// paid, but there is no account left: staff refund it at Stripe, and Stripe need not ask again
+				a.DB.ExecContext(r.Context(), `UPDATE payments SET note='Paid at Stripe after the customer was deleted. Refund it there.' WHERE id=?`, pid)
+				a.sysEvent(r.Context(), "warning", "payments", fmt.Sprintf("Stripe payment #%d was paid after the customer was deleted. Refund it at Stripe.", pid))
+				err = nil
+			}
+			if err != nil && !errors.Is(err, errAlreadyPaid) {
 				log.Printf("stripe webhook: settle %d: %v", pid, err)
 				serverError(w, err) // Stripe retries on 5xx
 				return
@@ -689,11 +733,12 @@ func (a *API) paypalOrder(r *http.Request, m payMethod, pid int64, total money.M
 func (a *API) paypalReturn(w http.ResponseWriter, r *http.Request) {
 	order := r.URL.Query().Get("token")
 	back := a.baseURL(r) + "/portal#payments"
-	var pid, mid int64
+	var pid, mid, cid int64
 	var amt, fee, status string
-	err := a.DB.QueryRowContext(r.Context(), `SELECT id, payment_method_id, amount, fee, status FROM payments WHERE provider='paypal' AND provider_ref=?`, order).
-		Scan(&pid, &mid, &amt, &fee, &status)
-	if err != nil || order == "" {
+	err := a.DB.QueryRowContext(r.Context(), `SELECT id, payment_method_id, customer_id, amount, fee, status FROM payments WHERE provider='paypal' AND provider_ref=?`, order).
+		Scan(&pid, &mid, &cid, &amt, &fee, &status)
+	// PayPal takes the money at the capture below: not when the customer is deleted meanwhile
+	if err != nil || order == "" || (status != "paid" && isDeletedCustomer(r.Context(), a.DB, cid)) {
 		http.Redirect(w, r, back+"?paid=0", http.StatusSeeOther)
 		return
 	}

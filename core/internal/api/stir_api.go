@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,8 +89,8 @@ func (a *API) stirOverview(w http.ResponseWriter, r *http.Request) {
 		FROM stir_sign_log WHERE at > NOW() - INTERVAL 1 DAY`).Scan(&signed, &refused, &a24, &b24, &c24)
 	out["signed_24h"], out["unsigned_24h"] = signed, refused
 	out["by_attest"] = map[string]int{"A": a24, "B": b24, "C": c24}
-	var vp, vf int
-	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(result='pass'),0), COALESCE(SUM(result='fail'),0) FROM stir_verifications WHERE at > NOW() - INTERVAL 1 DAY`).Scan(&vp, &vf)
+	var vp, vf int // the tool; incoming calls are counted under "inbound"
+	a.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(result='pass'),0), COALESCE(SUM(result='fail'),0) FROM stir_verifications WHERE source='tool' AND at > NOW() - INTERVAL 1 DAY`).Scan(&vp, &vf)
 	out["verify_24h"] = map[string]int{"pass": vp, "fail": vf}
 
 	// the call path, step by step, like the reference overview
@@ -107,8 +108,10 @@ func (a *API) stirOverview(w http.ResponseWriter, r *http.Request) {
 	a.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM stir_tns WHERE cert_id IS NOT NULL`).Scan(&overrides)
 	out["asterisk"] = map[string]any{"configured": a.AMI.Configured(), "connected": a.AMI.Connected(), "endpoints": endpoints}
 	out["tn_overrides"] = overrides
-	// inbound verification of real calls is not built: the verifier runs on the Identity Verification page only
-	out["inbound"] = map[string]any{"enabled": false, "tool_24h": vp + vf}
+	if out["inbound"], err = a.stirInbound(ctx); err != nil {
+		serverError(w, err)
+		return
+	}
 	state := "MISSING"
 	switch {
 	case key != nil && cert != nil && expired:
@@ -123,8 +126,9 @@ func (a *API) stirOverview(w http.ResponseWriter, r *http.Request) {
 	out["state"] = state
 
 	recent := []map[string]any{}
-	lr, err := a.DB.QueryContext(ctx, `SELECT l.at, l.orig, l.dest, l.attest, l.signed, l.note, COALESCE(c.name,''), COALESCE(cu.name,'')
-		FROM stir_sign_log l LEFT JOIN carriers c ON c.id=l.carrier_id LEFT JOIN customers cu ON cu.id=l.customer_id ORDER BY l.id DESC LIMIT 15`)
+	mine, mineArgs := custScope(r, "l.customer_id")
+	lr, err := a.DB.QueryContext(ctx, `SELECT l.at, l.orig, l.dest, l.attest, l.signed, l.note, COALESCE(c.name,''), `+custNameSQL("cu", "l.customer_id")+`
+		FROM stir_sign_log l LEFT JOIN carriers c ON c.id=l.carrier_id LEFT JOIN customers cu ON cu.id=l.customer_id WHERE 1=1`+mine+` ORDER BY l.id DESC LIMIT 15`, mineArgs...)
 	if err == nil {
 		for lr.Next() {
 			var at time.Time
@@ -135,6 +139,7 @@ func (a *API) stirOverview(w http.ResponseWriter, r *http.Request) {
 		}
 		lr.Close()
 	}
+	stirHide(r, recent)
 	out["recent"] = recent
 	ok(w, out)
 }
@@ -1126,15 +1131,22 @@ func (a *API) stirIdentityTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parsed, _ := stir.Parse(ident)
-	var cert *x509.Certificate
 	var pemS string
 	a.DB.QueryRowContext(r.Context(), `SELECT pem FROM stir_certs WHERE id=?`, p.CertID).Scan(&pemS)
-	if cs, err := stir.ParseCerts([]byte(pemS)); err == nil {
-		cert = cs[0].Cert
-	}
-	valid, checks := stir.Verify(parsed, cert, now, 60*time.Second, nil)
+	certs := stirCertList(pemS)
+	result, checks := stir.Verify(parsed, certs, now, 60*time.Second, nil) // who issued it is not the question here
+	valid := len(certs) > 0 && result != stir.Fail
 	ok(w, map[string]any{"identity": ident, "token": token, "header": parsed.Header, "claims": claims,
 		"x5u": p.X5U, "valid": valid, "checks": checks, "probe": true})
+}
+
+// stirCertList reads the certificates of a PEM text, nil when it holds none.
+func stirCertList(p string) (out []*x509.Certificate) {
+	list, _ := stir.ParseCerts([]byte(p))
+	for _, c := range list {
+		out = append(out, c.Cert)
+	}
+	return out
 }
 
 func (a *API) stirVerify(w http.ResponseWriter, r *http.Request) {
@@ -1159,47 +1171,39 @@ func (a *API) stirVerify(w http.ResponseWriter, r *http.Request) {
 	if in.MaxAge > 0 {
 		maxAge = time.Duration(stirClamp(in.MaxAge, 1, 86400*365)) * time.Second
 	}
-	var cert *x509.Certificate
 	source := ""
-	var roots *x509.CertPool
+	var certs []*x509.Certificate // the signer's, then those it came with
 	if strings.TrimSpace(in.CertPEM) != "" {
-		cs, err := stir.ParseCerts([]byte(in.CertPEM))
-		if err != nil {
+		if _, err := stir.ParseCerts([]byte(in.CertPEM)); err != nil {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		cert, source = cs[0].Cert, "pasted"
-		if len(cs) > 1 {
-			roots = x509.NewCertPool()
-			for _, c := range cs[1:] {
-				roots.AddCert(c.Cert)
-			}
-		}
+		certs, source = stirCertList(in.CertPEM), "pasted"
 	} else {
 		// a certificate this switch announces or holds: match by x5u
 		var pemS string
 		if a.DB.QueryRowContext(r.Context(), `SELECT pem FROM stir_certs WHERE x5u_url=? AND role='signing' ORDER BY status='active' DESC LIMIT 1`, p.Header.X5u).Scan(&pemS) == nil {
-			if cs, err := stir.ParseCerts([]byte(pemS)); err == nil {
-				cert, source = cs[0].Cert, "stored"
+			if certs = stirCertList(pemS); certs != nil {
+				source = "stored"
 			}
 		}
 	}
-	if roots == nil {
-		rows, err := a.DB.QueryContext(r.Context(), `SELECT pem FROM stir_certs WHERE role='ca'`)
-		if err == nil {
-			for rows.Next() {
-				var c string
-				rows.Scan(&c)
-				if roots == nil {
-					roots = x509.NewCertPool()
-				}
-				roots.AppendCertsFromPEM([]byte(c))
-			}
-			rows.Close()
-		}
+	// the same authorities as for incoming calls, so both judge a signer the same way
+	roots, err := stir.HandRoots(r.Context(), a.DB)
+	if err != nil {
+		serverError(w, err)
+		return
 	}
-	valid, checks := stir.Verify(p, cert, time.Now(), maxAge, roots)
+	result, checks := stir.Verify(p, certs, time.Now(), maxAge, roots)
+	note := ""
+	if result == stir.Unchecked {
+		note = stirPick(len(certs) == 0, "There is no certificate to check the signature against.",
+			"The signature is right, but no trusted authorities are set, so the signer is unknown.")
+	}
 	detail := []string{}
+	if note != "" {
+		detail = append(detail, strings.TrimSuffix(note, "."))
+	}
 	for _, c := range checks {
 		if !c.OK {
 			detail = append(detail, c.Name)
@@ -1210,14 +1214,42 @@ func (a *API) stirVerify(w http.ResponseWriter, r *http.Request) {
 		dest = p.Claims.Dest.TN[0]
 	}
 	a.DB.ExecContext(r.Context(), `INSERT INTO stir_verifications (source, orig, dest, attest, x5u, result, detail, by_user) VALUES ('tool',?,?,?,?,?,?,?)`,
-		trimTo(p.Claims.Orig.TN, 20), trimTo(dest, 20), trimTo(p.Claims.Attest, 1), trimTo(p.Header.X5u, 500), stirPick(valid, "pass", "fail"),
+		trimTo(p.Claims.Orig.TN, 20), trimTo(dest, 20), trimTo(p.Claims.Attest, 1), trimTo(p.Header.X5u, 500), result,
 		strings.Join(detail, "; "), stirUser(r))
-	ok(w, map[string]any{"valid": valid, "checks": checks, "header": p.Header, "claims": p.Claims, "params": p.Params,
+	ok(w, map[string]any{"valid": result == stir.Pass, "result": result, "note": note, "checks": checks, "header": p.Header, "claims": p.Claims, "params": p.Params,
 		"cert_source": source, "iat_time": time.Unix(p.Claims.Iat, 0).UTC()})
 }
 
+// stirVerifications lists checked signatures, newest first: those of the tool, and of incoming calls when asked for.
 func (a *API) stirVerifications(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT id, at, source, orig, dest, attest, x5u, result, detail, by_user FROM stir_verifications ORDER BY id DESC LIMIT 100`)
+	srcF, okS := rsMulti(w, r, "source", "source", rsEnum("tool", "inbound"))
+	if !okS {
+		return
+	}
+	resF, okR := rsMulti(w, r, "result", "result", rsEnum("pass", "fail", "none", "unchecked"))
+	if !okR {
+		return
+	}
+	where, args := "1=1", []any{}
+	switch {
+	case len(srcF) == 0: // before incoming calls were checked there were only these
+		where = "v.source='tool'"
+	case slices.Contains(srcF, "tool") && slices.Contains(srcF, "inbound"): // all: without a condition the indexes work best
+	default:
+		where, args = rsIn("v.source", srcF), append(args, srcF...)
+	}
+	if len(resF) > 0 {
+		where, args = where+" AND "+rsIn("v.result", resF), append(args, resF...)
+	}
+	// checks by hand belong to no customer, so staff limited to their own customers do not get them
+	mine, mineArgs := custScope(r, "v.customer_id")
+	where, args = where+mine, append(args, mineArgs...)
+	limit := stirClamp(stirAtoiQ(r, "limit", 100), 1, 500)
+	offset := stirClamp(stirAtoiQ(r, "offset", 0), 0, 1<<30)
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT v.id, v.at, v.source, v.orig, v.dest, v.attest, v.x5u, v.result, v.detail, v.by_user,
+		v.uniqueid, v.refused, v.customer_id, `+custNameSQL("cu", "v.customer_id")+`, v.carrier_id, COALESCE(c.name,'')
+		FROM stir_verifications v LEFT JOIN carriers c ON c.id=v.carrier_id LEFT JOIN customers cu ON cu.id=v.customer_id
+		WHERE `+where+` ORDER BY v.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -1227,17 +1259,37 @@ func (a *API) stirVerifications(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id int64
 		var at time.Time
-		var src, o, d, att, x5u, res, det, by string
-		rows.Scan(&id, &at, &src, &o, &d, &att, &x5u, &res, &det, &by)
-		out = append(out, map[string]any{"id": id, "at": at, "source": src, "orig": o, "dest": d, "attest": att, "x5u": x5u, "result": res, "detail": det, "by": by})
+		var src, o, d, att, x5u, res, det, by, uid, cust, carrier string
+		var refused bool
+		var custID, carrierID sql.NullInt64
+		if err := rows.Scan(&id, &at, &src, &o, &d, &att, &x5u, &res, &det, &by, &uid, &refused, &custID, &cust, &carrierID, &carrier); err != nil {
+			serverError(w, err)
+			return
+		}
+		out = append(out, map[string]any{"id": id, "at": at, "source": src, "orig": o, "dest": d, "attest": att, "x5u": x5u, "result": res, "detail": det, "by": by,
+			"uniqueid": uid, "refused": refused, "customer_id": custID.Int64, "customer": cust, "carrier_id": carrierID.Int64, "carrier": carrier})
 	}
+	stirHide(r, out)
 	ok(w, map[string]any{"rows": out})
+}
+
+// stirHide takes the trunk out of lists of calls for roles that must not see where calls go.
+func stirHide(r *http.Request, rows []map[string]any) {
+	if u := currentUser(r); u == nil || !u.HidePrices {
+		return
+	}
+	for _, row := range rows {
+		for _, k := range []string{"carrier", "carrier_id", "trunk"} {
+			delete(row, k)
+		}
+	}
 }
 
 func (a *API) stirSignLog(w http.ResponseWriter, r *http.Request) {
 	limit := stirClamp(stirAtoiQ(r, "limit", 100), 1, 500)
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT l.id, l.at, l.uniqueid, l.orig, l.dest, l.attest, l.signed, l.note, COALESCE(c.name,''), COALESCE(cu.name,'')
-		FROM stir_sign_log l LEFT JOIN carriers c ON c.id=l.carrier_id LEFT JOIN customers cu ON cu.id=l.customer_id ORDER BY l.id DESC LIMIT ?`, limit)
+	mine, args := custScope(r, "l.customer_id")
+	rows, err := a.DB.QueryContext(r.Context(), `SELECT l.id, l.at, l.uniqueid, l.orig, l.dest, l.attest, l.signed, l.note, COALESCE(c.name,''), `+custNameSQL("cu", "l.customer_id")+`
+		FROM stir_sign_log l LEFT JOIN carriers c ON c.id=l.carrier_id LEFT JOIN customers cu ON cu.id=l.customer_id WHERE 1=1`+mine+` ORDER BY l.id DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -1252,6 +1304,7 @@ func (a *API) stirSignLog(w http.ResponseWriter, r *http.Request) {
 		rows.Scan(&id, &at, &uid, &o, &d, &att, &sg, &note, &trunk, &cust)
 		out = append(out, map[string]any{"id": id, "at": at, "uniqueid": uid, "orig": o, "dest": d, "attest": att, "signed": sg, "note": note, "trunk": trunk, "customer": cust})
 	}
+	stirHide(r, out)
 	ok(w, map[string]any{"rows": out})
 }
 

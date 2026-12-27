@@ -691,7 +691,8 @@ const SEC_CAUSE = { 1: "Unallocated number", 16: "Normal clearing", 17: "User bu
   41: "Temporary failure", 42: "Switching equipment congestion", 58: "Bearer capability not available", 88: "Incompatible destination", 102: "Recovery on timer expiry" };
 const SEC_BLOCKED_BY = { callerid_blocklist: "Caller ID Blocklist", callerid_allowlist: "Caller ID Allowlist", calling_number_blocklist: "Calling Number Blocklist",
   npanxx_blocklist: "NPA-NXX Blocklist", npanxx_allowlist: "NPA-NXX Allowlist", callerid_pool_empty: "Caller ID pool empty",
-  customer_number_rule: "Customer number rule", account_expired: "Account expired", number_suspended: "Number suspended", other: "Other" };
+  customer_number_rule: "Customer number rule", account_expired: "Account expired", number_suspended: "Number suspended",
+  stir_attestation: "Caller ID not at A or B", stir_verification: "Signature check failed", other: "Other" };
 const SEC_DISP = [["answered", "Answered"], ["busy", "Busy"], ["no_answer", "No answer"], ["failed", "Failed"], ["congestion", "Congestion"],
   ["cancel", "Cancelled"], ["no_route", "No route"], ["no_credit", "No credit"], ["blocked", "Blocked"]];
 // Reports show the last 7 days until a date range is chosen (the server's default when none is sent).
