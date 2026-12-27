@@ -20,6 +20,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#compared-with-magnusbilling-8">Compared with MagnusBilling</a> ·
+  <a href="#apps">Apps</a> ·
   <a href="docs/install.md">Install guide</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -71,6 +72,21 @@ sudo bash install/update.sh
 Customers, balances, prices, call records and settings stay. Calls in progress are cut, so choose a quiet hour.
 The [update guide](docs/update.md) explains each step.
 
+## Apps
+
+Your customers can call with the Any Call app. It signs in to your own switch.
+
+| App | Get it | Signs in to your switch |
+|---|---|---|
+| Android | [Google Play](https://play.google.com/store/apps/details?id=com.anycallagency.org) | Yes, from version 0.2.8 |
+| Windows | [Download page](https://anycallagency.org/apps) | Yes, from version 1.0.4 |
+| iPhone | [TestFlight beta](https://testflight.apple.com/join/ZdGXubfK) | Not yet. Use a SIP app |
+
+The app has calls, balance, rates, numbers and call history, and SMS when you switch it on.
+During a call, the Android app shows the keys the other person presses (DTMF), live on the call screen.
+Other SIP apps and phones work too, for example PortSIP. See [Any Call apps](docs/web-dialer.md#any-call-apps) and
+[SIP users](docs/sip-users.md#connection-details).
+
 ## Compared with MagnusBilling 8
 
 MagnusBilling is a popular open-source billing switch. This is how version 8, as shipped, compares.
@@ -92,14 +108,15 @@ Checked against its source code on 28 December 2026.
 | IVR menus, queues, voicemail | Yes, with a queue dashboard | Yes, drawn on one screen, with a test call |
 | Callback | Yes | No |
 | **Security** | | |
-| STIR/SHAKEN | Signs and checks calls on a separate OpenSIPS proxy | Signs and checks calls in the switch, with rules for each plan |
-| Blocking | Restricted numbers and caller IDs, mostly per customer | Caller ID, called number and NPA-NXX lists for all customers, per plan or per customer, with groups; customer allow/block prefix lists |
+| STIR/SHAKEN | Only on a separate OpenSIPS proxy, set up with database commands. No screen in the panel | In the switch: certificates, signing, checking and rules for each plan, all in the panel |
+| Blocking | Restricted numbers and caller IDs, mostly per customer | Caller ID blocklist and allowlist, called number blocklist, NPA-NXX blocklist and allowlist. Groups of each list for a plan or a customer; customer allow/block prefix lists |
 | Two-factor sign-in | Yes | No |
 | **More to sell** | | |
 | AI voice agents | Yes, on incoming numbers. Needs your own OpenAI account and backend server | Yes, in campaigns. With your own ElevenLabs account or an Any Call AI plan |
 | Press-1 campaigns | Yes | Yes |
 | WhatsApp campaigns | Yes | No |
 | eSIM sales | No | Yes, with QR code in the portal |
+| Phone apps | No app of its own found; any SIP app | Any Call app for Android and Windows, or any SIP app |
 | **Running it** | | |
 | SIP account changes | Asterisk reload | Work at once, no reload |
 | Updates | The updater makes no copy of the database first; a backup runs every night | Database copy first. If the new version does not start, the old program is put back |
