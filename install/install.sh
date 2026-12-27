@@ -156,6 +156,7 @@ fi
 install -m 0755 "$HERE/update.sh" /usr/local/sbin/anycall-switch-update
 rm -rf /usr/local/share/anycall-switch/asterisk; install -d /usr/local/share/anycall-switch
 cp -r "$HERE/asterisk" /usr/local/share/anycall-switch/asterisk
+install -m 0644 "$HERE/services.sh" /usr/local/share/anycall-switch/services.sh
 AMI_SECRET="$(rand 32)"
 cat > /etc/anycall-switch/anycall.env <<EOF
 ANYCALL_DB_DSN=anycall:${DB_PASS}@unix(/run/mysqld/mysqld.sock)/anycall
@@ -175,7 +176,7 @@ cat > /etc/systemd/system/anycall-switch.service <<'EOF'
 Description=Any Call Switch (panel, API, call engine)
 After=network-online.target mariadb.service
 Wants=network-online.target
-Requires=mariadb.service
+Wants=mariadb.service
 
 [Service]
 User=anycall
@@ -366,12 +367,12 @@ systemctl enable fail2ban >/dev/null 2>&1 || true
 systemctl restart fail2ban || true
 
 say "Starting services"
-systemctl daemon-reload
+. "$HERE/services.sh"
+keep_running
 systemctl enable asterisk anycall-switch
 systemctl restart asterisk anycall-switch   # restart: after a failed run they still hold the old passwords
-sleep 3
-systemctl is-active --quiet anycall-switch || die "anycall-switch did not start. See: journalctl -u anycall-switch"
-systemctl is-active --quiet asterisk || die "Asterisk did not start. See: /var/log/asterisk/messages"
+works anycall-switch panel_answers || die "anycall-switch did not start. See: journalctl -u anycall-switch"
+works asterisk asterisk_answers || die "Asterisk did not start. See: journalctl -u asterisk and /var/log/asterisk/messages.log"
 systemctl is-active --quiet fail2ban || systemctl restart fail2ban || true
 F2B_NOTE=""
 systemctl is-active --quiet fail2ban || F2B_NOTE="  Warning: fail2ban is not running, so SIP password guessers are not blocked. See: journalctl -u fail2ban

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Services come back by themselves in more cases: the web server after a crash, and the switch after MariaDB was
+  stopped and started, as Debian's automatic security updates do. Before, both stayed off. Updating an existing
+  switch sets this up too.
+- The updater is safer when something goes wrong. A closed terminal, a lost connection or Ctrl-C no longer stops it
+  halfway with the switch off. After a power cut during an update, run the update again. If the new version does not start or does not keep running, the old program and the old Asterisk
+  configuration are put back. Two updates cannot run at the same time. If the disk has no room for a safe copy of
+  the database, it says so before it changes anything. Old copies are removed only after an update that worked.
 - The installer shows a live screen: the steps, a progress bar and about how much time is left. If something goes
   wrong it shows the last lines of the log. `ANYCALL_PLAIN=1` gives the plain text lines of before.
 - The installer no longer stands still at "Turning on HTTPS" when Let's Encrypt has given its weekly limit of

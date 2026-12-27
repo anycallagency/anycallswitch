@@ -29,12 +29,14 @@ bash install/update.sh
 
 ## What the updater does
 
-1. It builds the new program. If this fails, it says **The build failed; nothing was changed** and stops.
+1. It builds the new program. If this fails, it says **The build failed; nothing was changed** and stops. Then it checks that the disk has room for a copy of the database.
 2. It saves the database, the Asterisk configuration and the old program to `/var/backups/anycall-switch`.
 3. It stops the switch, installs the new program and updates the database.
 4. It installs the new Asterisk configuration, with your server's own IP address and passwords.
-5. It restarts the switch and Asterisk, and starts fail2ban if it was stopped.
+5. It restarts the switch and Asterisk, and starts fail2ban if it was stopped. If the new version does not answer or does not keep running, it puts the old program and the old Asterisk configuration back.
 6. It sets up HTTPS on an old installation that did not have it yet.
+
+If your connection drops after the copy has started, the updater carries on by itself. Sign in to the server again and read `/var/log/anycall-switch-update.log`. If the server itself loses power during an update, run the update again.
 
 What stays: customers, balances, prices, call records, settings, your keys, your uploads and your certificate.
 
@@ -50,7 +52,7 @@ Each update makes three files in `/var/backups/anycall-switch`, all with the sam
 | `asterisk-etc-….tgz` | The folder `/etc/asterisk` |
 | `anycall-switch-…` | The old program |
 
-The last 5 of each are kept. These are separate from the daily backups on **System > Backup** and do not show there. Only root can open the folder.
+The last 5 of each are kept; old ones are removed only after an update that worked. These are separate from the daily backups on **System > Backup** and do not show there. Only root can open the folder.
 
 ## After the update
 
@@ -67,13 +69,19 @@ The last 5 of each are kept. These are separate from the daily backups on **Syst
 
 **"Any Call Switch is not installed here yet."** The installation did not finish on this server. Run the installer again, see the [Install guide](install.md).
 
-**The database update failed.** The updater puts the old program back, starts it, and prints where the database copy is. The database itself is not put back for you, so part of the update may already be in it. Do not delete the copy. Read the messages before you run the updater again.
+**The database update failed.** The updater puts the old program back, starts it, and prints where the database copy is. The database itself is not put back for you, so part of the update may already be in it. Do not delete the copy. Calls and payments made after the copy are not in it, so never load it without saving the current database first. Read the messages before you run the updater again.
 
-**The switch does not start after the update.** Look at the log:
+**"Another update is still running."** Wait until it is finished. This also happens when your connection dropped and the first update carries on.
+
+**"Not enough free disk space for a safe copy of the database"** Nothing was changed. Free some space and start again.
+
+**"The new version did not run well, so the old one is running again."** Your switch works as before, and no data was removed. Look at the log for the reason:
 
 ```bash
 journalctl -u anycall-switch -n 100 --no-pager
 ```
+
+**"The old program is back, but Asterisk does not answer, so calls do not work."** Look at the reason with `journalctl -u asterisk -n 100 --no-pager`. The message also names the copy of the old Asterisk configuration.
 
 The log of the update is in `/var/log/anycall-switch-update.log`. It starts after the build, so messages from the build are only on your screen. Remove addresses, names and keys before you share a log with anyone.
 

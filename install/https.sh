@@ -213,7 +213,7 @@ if ! nginx -t -q; then
 fi
 
 # the panel itself answers only on this machine; nginx passes the visitor's address and "https" on to it
-set_env() { if grep -q "^$1=" "$ENV_FILE"; then sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"; else echo "$1=$2" >> "$ENV_FILE"; fi; }
+set_env() { if grep -q "^$1=" "$ENV_FILE"; then sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"; else [ -z "$(tail -c1 "$ENV_FILE")" ] || echo >> "$ENV_FILE"; echo "$1=$2" >> "$ENV_FILE"; fi; }
 BEFORE="$(sha256sum < "$ENV_FILE")"
 set_env ANYCALL_LISTEN 127.0.0.1:8080
 set_env ANYCALL_TRUST_PROXY 1

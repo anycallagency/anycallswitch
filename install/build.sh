@@ -11,15 +11,18 @@ anycall_go() {
     aarch64) arch=arm64; sum=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
     *) echo "Unsupported processor: $(uname -m) (amd64 or arm64 only)." >&2; return 1 ;;
   esac
-  if [ -x "$ANYCALL_GO_DIR/bin/go" ] && [ "$("$ANYCALL_GO_DIR/bin/go" env GOVERSION)" = "go$ANYCALL_GO_VERSION" ]; then
+  if [ -e "$ANYCALL_GO_DIR/.complete" ] && [ "$("$ANYCALL_GO_DIR/bin/go" env GOVERSION)" = "go$ANYCALL_GO_VERSION" ]; then
     return 0
   fi
   tgz="$(mktemp /tmp/anycall-go.XXXXXX.tar.gz)"
   curl -fsSL --retry 3 -o "$tgz" "https://go.dev/dl/go${ANYCALL_GO_VERSION}.linux-${arch}.tar.gz"
   echo "$sum  $tgz" | sha256sum -c --quiet - || { rm -f "$tgz"; echo "Go download failed its checksum." >&2; return 1; }
-  rm -rf "$ANYCALL_GO_DIR" && mkdir -p "$ANYCALL_GO_DIR"
-  tar -xzf "$tgz" -C "$ANYCALL_GO_DIR" --strip-components=1
+  # beside the old one, and only a complete one takes its place
+  rm -rf "$ANYCALL_GO_DIR.new" && mkdir -p "$ANYCALL_GO_DIR.new"
+  tar -xzf "$tgz" -C "$ANYCALL_GO_DIR.new" --strip-components=1 && touch "$ANYCALL_GO_DIR.new/.complete" \
+    || { rm -rf "$ANYCALL_GO_DIR.new" "$tgz"; echo "Go could not be unpacked. Is the disk full?" >&2; return 1; }
   rm -f "$tgz"
+  rm -rf "$ANYCALL_GO_DIR" && mv "$ANYCALL_GO_DIR.new" "$ANYCALL_GO_DIR"
 }
 
 # build_switch <src-core-dir> <output-file>
