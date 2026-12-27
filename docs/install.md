@@ -38,6 +38,10 @@ Then it installs everything by itself. This takes about 10 minutes, most of it b
 - the firewall (nftables) and fail2ban
 - a 1 GB swap file, so small servers do not run out of memory
 
+While it works, a live screen shows the steps, a progress bar and about how much time is left. The time is an
+estimate and corrects itself on faster or slower servers. To see plain text lines instead, run it with
+`ANYCALL_PLAIN=1`; a very small window and a run without a terminal use plain lines too.
+
 At the end it prints the panel address. A full log is kept in `/var/log/anycall-install.log`.
 
 Something went wrong? Fix the cause shown and run `bash install/install.sh` again; it carries on safely.
@@ -70,6 +74,10 @@ Or give it at install time: `ANYCALL_DOMAIN=panel.example.com bash install/insta
 If your browser shows a certificate warning, Let's Encrypt could not reach the server yet. Open port 80 to the
 internet (check your hosting provider's firewall too) and run `sudo anycall-switch-https renew`. The switch
 also tries again by itself every hour.
+
+Installed several times on the same address? Let's Encrypt gives at most 5 certificates a week for one address.
+The installer then finishes with a temporary certificate and shows when a new one is possible. The switch gets
+it by itself after that time.
 
 ### SIP address shown to customers and apps
 

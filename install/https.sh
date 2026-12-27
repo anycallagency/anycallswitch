@@ -54,13 +54,31 @@ packages() {
       guard=/usr/sbin/policy-rc.d; printf '#!/bin/sh\nexit 101\n' > "$guard"; chmod 0755 "$guard"
     fi
     for i in 1 2 3 4 5 6; do
-      if apt-get update -q >/dev/null && apt-get -o DPkg::Lock::Timeout=300 install -yq --no-install-recommends nginx openssl curl ca-certificates >/dev/null; then ok=1; break; fi
+      if apt-get update -q >/dev/null && apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -yq --no-install-recommends nginx openssl curl ca-certificates >/dev/null; then ok=1; break; fi
       sleep 10
     done
     [ -z "$guard" ] || rm -f "$guard"
     [ -n "$ok" ] || die "nginx could not be installed. See the message above."
   fi
   get_lego || true   # tried again when the certificate is requested
+}
+
+# runs the certificate tool. When Let's Encrypt says "too many certificates", the tool would wait until the
+# day it may ask again, and the installer with it: stop it then, and after 4 minutes in any case.
+LEGO_PID=""
+trap '[ -z "$LEGO_PID" ] || kill "$LEGO_PID" 2>/dev/null || true' EXIT   # Ctrl-C must not leave it behind with the lock
+run_lego() {  # run_lego <log file> <command...>
+  local log="$1" pid rc=0; shift
+  timeout -k 10 240 "$@" >"$log" 2>&1 &
+  pid=$!; LEGO_PID=$pid
+  while kill -0 "$pid" 2>/dev/null; do
+    if grep -q 'error:rateLimited' "$log"; then kill "$pid" 2>/dev/null || true; break; fi
+    sleep 1
+  done
+  wait "$pid" || rc=$?
+  LEGO_PID=""
+  cat "$log"
+  return $rc
 }
 
 # one certificate: gets it, or renews it when it is due (does nothing while it is fresh)
@@ -70,10 +88,10 @@ order() {
   local cmd=("$LEGO" run --accept-tos --account-id anycall-switch --path "$TLS/acme" --server "${ANYCALL_ACME_SERVER:-letsencrypt}"
     --domains "$name" "${profile[@]}" --http --http.webroot "$WEBROOT" --no-random-sleep)
   log="$(mktemp)"
-  "${cmd[@]}" >"$log" 2>&1 || rc=$?
-  cat "$log"
+  run_lego "$log" "${cmd[@]}" || rc=$?
   # the old certificate belongs to another Let's Encrypt account (restored or copied files): order without naming it
-  if [ "$rc" != 0 ] && grep -q "ARI 'replaces'" "$log"; then rc=0; "${cmd[@]}" --ari-disable || rc=$?; fi
+  if [ "$rc" != 0 ] && grep -q "ARI 'replaces'" "$log"; then rc=0; run_lego "$log" "${cmd[@]}" --ari-disable || rc=$?; fi
+  ORDER_LIMIT="$(grep 'error:rateLimited' "$log" | tail -n 1 || true)"
   rm -f "$log"
   [ "$rc" = 0 ] && [ -s "$CERTS/$name.crt" ] && [ -s "$CERTS/$name.key" ]
 }
@@ -119,11 +137,12 @@ reload_if_changed() {
 
 renew() {
   local rc=0
+  PANEL_LIMIT=""; ORDER_LIMIT=""   # what Let's Encrypt refused, for the panel's own address
   NAME="$(cat "$TLS/name")"
   get_lego || return 1
   if order "$NAME"; then
     ln -sfn "$CERTS/$NAME.crt" "$TLS/panel.crt"; ln -sfn "$CERTS/$NAME.key" "$TLS/panel.key"
-  else rc=1; fi
+  else rc=1; PANEL_LIMIT="$ORDER_LIMIT"; fi
   reseller_domains
   reload_if_changed || rc=1
   return $rc
@@ -132,6 +151,8 @@ renew() {
 if [ "${1:-}" = packages ]; then packages; exit; fi
 [ -f "$ENV_FILE" ] || die "Any Call Switch is not installed here yet. Run install.sh first."
 install -d -m 0700 "$TLS"
+# a check of an older version may still be waiting for Let's Encrypt and hold the lock below
+[ "${1:-}" = renew ] || systemctl stop anycall-switch-cert.service 2>/dev/null || true
 # one at a time: two requests in the same moment make two accounts, and the certificate can no longer renew
 exec 9>"$TLS/lock"; flock -w 600 9 || die "Another certificate request is still running."
 if [ "${1:-}" = renew ]; then
@@ -236,7 +257,12 @@ elif [ "$(readlink "$TLS/panel.crt")" = "$CERTS/$NAME.crt" ]; then
   echo "  HTTPS is on: https://$NAME/ (the last check had a problem and is repeated every hour; details: $TLS/last.log)"
 else
   echo "  HTTPS is on with a self-signed certificate: https://$NAME/ (browsers show a warning)" >&2
-  echo "  A trusted certificate could not be issued yet. Port 80 must reach this server from the internet$(is_ip "$NAME" || echo " and $NAME must point at $IP")." >&2
+  WHEN="$(grep -oE 'retry after [0-9-]+ [0-9:]+ UTC' <<<"$PANEL_LIMIT" || true)"
+  if [[ "$PANEL_LIMIT" == *"too many certificates"* ]]; then
+    echo "  Let's Encrypt has already given its limit of certificates for this address, which happens after several installs in one week.${WHEN:+ It allows a new one again after ${WHEN#retry after }.}" >&2
+  else
+    echo "  A trusted certificate could not be issued yet. Port 80 must reach this server from the internet$(is_ip "$NAME" || echo " and $NAME must point at $IP").${WHEN:+ The next try is possible after ${WHEN#retry after }.}" >&2
+  fi
   echo "  It is tried again every hour, or run: sudo anycall-switch-https renew   (details: $TLS/last.log)" >&2
 fi
 exec 9>&-

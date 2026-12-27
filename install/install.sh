@@ -22,6 +22,10 @@ BIN_SRC="${ANYCALL_BIN:-}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 LOG=/var/log/anycall-install.log
 
+# shellcheck source=screen.sh
+if [ -f "$HERE/screen.sh" ]; then . "$HERE/screen.sh"; else
+  screen_start() { :; }; screen_step() { :; }; screen_stop() { :; }; screen_build_log() { echo /dev/null; }
+fi
 say()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 die()  { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
@@ -60,21 +64,42 @@ case "$KEY_CODE" in
 esac
 export ANYCALL_API_KEY ANYCALL_API_URL
 
-exec > >(tee -a "$LOG") 2>&1
+# the screen ends however the installer ends; after a problem the last lines of the log are shown
+finish() {
+  local rc=$?
+  trap - EXIT
+  if [ -n "${SCREEN_ON:-}" ]; then
+    screen_stop
+    if [ "$rc" != 0 ]; then
+      printf '\n\033[1;31mThe installation stopped.\033[0m The last lines of %s:\n\n' "$LOG"
+      tail -n 25 "$LOG"
+      printf '\nNothing is lost: fix the problem and run the installer again.\n'
+    fi
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 
 PUBLIC_IP="${PUBLIC_IP:-$(curl -4fsS --max-time 5 https://api.ipify.org || hostname -I | awk '{print $1}')}"
 # cut reads its whole input, so nothing gets SIGPIPE (which 'set -o pipefail' would turn into a silent exit)
 rand() { head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-"${1:-32}"; }
 
+screen_start "$LOG" "$PUBLIC_IP"
+if [ -n "${SCREEN_ON:-}" ]; then exec >> "$LOG" 2>&1; else exec > >(tee -a "$LOG") 2>&1; fi
+
+screen_step 0
 say "Installing packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get -o DPkg::Lock::Timeout=300 install -yq --no-install-recommends sudo mariadb-server unixodbc odbc-mariadb nftables fail2ban python3-systemd curl ca-certificates \
+apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -yq --no-install-recommends sudo mariadb-server unixodbc odbc-mariadb nftables fail2ban python3-systemd curl ca-certificates \
   build-essential pkg-config libedit-dev libjansson-dev libxml2-dev uuid-dev libsqlite3-dev libssl-dev libsrtp2-dev \
   libcurl4-openssl-dev unixodbc-dev xz-utils bzip2 patch wget
 # nginx and the certificate tool for HTTPS, now, so a problem shows before the long build
 bash "$HERE/https.sh" packages
 
+screen_step 1
 say "Making a 1 GB swap file (protects small servers during the Asterisk build)"
 if [ -z "$(swapon --show)" ]; then
   fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
@@ -112,6 +137,7 @@ ALTER USER 'asterisk'@'localhost' IDENTIFIED BY '${AST_DB_PASS}';
 FLUSH PRIVILEGES;
 SQL
 
+screen_step 2
 say "Installing the Any Call Switch service"
 id anycall >/dev/null 2>&1 || useradd --system --home /var/lib/anycall-switch --shell /usr/sbin/nologin anycall
 install -d -m 0750 -o root -g anycall /etc/anycall-switch
@@ -201,6 +227,7 @@ GRANT SELECT ON anycall.ps_registrations TO 'asterisk'@'localhost';
 FLUSH PRIVILEGES;
 SQL
 
+screen_step 3
 say "Building Asterisk ${ASTERISK_VERSION} from the official source (10–20 minutes)"
 if ! command -v asterisk >/dev/null; then
   BUILD=/usr/src/anycall-asterisk; mkdir -p "$BUILD"; cd "$BUILD"
@@ -222,7 +249,8 @@ if ! command -v asterisk >/dev/null; then
     --enable res_http_websocket --enable res_pjsip_transport_websocket --enable func_curl --enable res_http_media_cache \
     --enable app_mixmonitor --enable res_pjsip_header_funcs \
     menuselect.makeopts
-  make -j"$(nproc)" >/dev/null
+  BUILD_LOG="$(screen_build_log)"
+  make -j"$(nproc)" >"$BUILD_LOG"
   make install >/dev/null
   id asterisk >/dev/null 2>&1 || useradd --system --home /var/lib/asterisk --shell /usr/sbin/nologin asterisk
   chown -R asterisk:asterisk /var/lib/asterisk /var/spool/asterisk /var/log/asterisk /var/run/asterisk 2>/dev/null || true
@@ -234,6 +262,7 @@ install -d -m 2770 -o asterisk -g anycall /var/spool/anycall-switch/voicemail
 # and here it keeps the recordings it fetches from the switch; without it campaign and IVR messages stay silent
 install -d -m 0750 -o asterisk -g asterisk /var/cache/asterisk
 
+screen_step 4
 say "Configuring Asterisk"
 install -d /etc/asterisk
 for f in "$HERE"/asterisk/*.conf; do install -m 0640 "$f" /etc/asterisk/; done
@@ -344,16 +373,23 @@ sleep 3
 systemctl is-active --quiet anycall-switch || die "anycall-switch did not start. See: journalctl -u anycall-switch"
 systemctl is-active --quiet asterisk || die "Asterisk did not start. See: /var/log/asterisk/messages"
 systemctl is-active --quiet fail2ban || systemctl restart fail2ban || true
-systemctl is-active --quiet fail2ban || echo "  Warning: fail2ban is not running, so SIP password guessers are not blocked. See: journalctl -u fail2ban" >&2
+F2B_NOTE=""
+systemctl is-active --quiet fail2ban || F2B_NOTE="  Warning: fail2ban is not running, so SIP password guessers are not blocked. See: journalctl -u fail2ban
+"
 
+screen_step 5
 say "Turning on HTTPS"
 PANEL_NAME="${ANYCALL_DOMAIN:-$PUBLIC_IP}"
-bash "$HERE/https.sh" "$PANEL_NAME" || die "HTTPS could not be set up. See $LOG, then run the installer again."
+HTTPS_NOTE="$(bash "$HERE/https.sh" "$PANEL_NAME" 2>&1)" || { printf '%s\n' "$HTTPS_NOTE"; die "HTTPS could not be set up. See $LOG, then run the installer again."; }
 touch /etc/anycall-switch/.installed
+if [ -n "${SCREEN_ON:-}" ]; then screen_stop; exec > >(tee -a "$LOG") 2>&1; fi
 
 cat <<EOF
 
   Any Call Switch is installed.
+
+${HTTPS_NOTE}
+${F2B_NOTE}
 
   Panel:     https://${PANEL_NAME}/
   Sign in:   root / anycallagency   (you must choose a new password at first sign-in)

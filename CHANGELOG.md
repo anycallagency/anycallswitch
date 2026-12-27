@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The installer shows a live screen: the steps, a progress bar and about how much time is left. If something goes
+  wrong it shows the last lines of the log. `ANYCALL_PLAIN=1` gives the plain text lines of before.
+- The installer no longer stands still at "Turning on HTTPS" when Let's Encrypt has given its weekly limit of
+  certificates for the address. It finishes with a temporary certificate, says when a new one is possible, and
+  the switch gets it by itself. The hourly renewal could wait for hours in the same case.
 - IVR: voice menus that answer the calls of a number. Staff and customers draw the way of a call: announcement,
   menu keys, office hours, SIP account, ring group, queue with music, forward to a phone number, voicemail,
   another IVR, or hang up. Messages are WAV files or texts read by an ElevenLabs voice, and a test call tries

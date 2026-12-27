@@ -24,7 +24,8 @@ The browser says that the connection is not private. The switch then uses a temp
    sudo anycall-switch-https renew
    ```
 
-4. If it still fails, read what the command shows on the screen. The reason is there.
+4. Did you install the switch several times on this address? Let's Encrypt gives at most 5 certificates a week for one address. `/etc/anycall-switch/tls/last.log` then says "too many certificates" and when a new one is possible. Just wait: the switch gets it by itself.
+5. If it still fails, read what the command shows on the screen. The reason is there.
 
 The switch tries again by itself every hour. To see the result of these tries:
 

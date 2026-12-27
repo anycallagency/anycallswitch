@@ -89,6 +89,8 @@ fi
 
 # the HTTPS command (certificate, renewal, change of address)
 [ ! -f "$HERE/https.sh" ] || install -m 0755 "$HERE/https.sh" /usr/local/sbin/anycall-switch-https
+# a check of an older version may still be waiting for Let's Encrypt; the timer starts the next one by itself
+systemctl stop anycall-switch-cert.service 2>/dev/null || true
 # keep the installed copies as new as the program (anycall-switch-update uses them when it runs without a checkout)
 if [ "$CONF_SRC" = "$HERE/asterisk" ] && [ -f "$HERE/update.sh" ]; then
   install -d /usr/local/share/anycall-switch
