@@ -21,6 +21,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#compared-with-magnusbilling-8">Compared with MagnusBilling</a> ·
   <a href="docs/install.md">Install guide</a> ·
+  <a href="docs/README.md">Documentation</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -54,6 +55,8 @@ This takes about 10 minutes, most of it building Asterisk.
 a new password straight away.
 
 The [install guide](docs/install.md) covers using your own domain, adding your first carrier and customer, and updates.
+Everything else is in the [documentation](docs/README.md): customers, prices, routing, numbers, AI calling, SMS, eSIM,
+security, troubleshooting and the API.
 
 ## Compared with MagnusBilling 8
 

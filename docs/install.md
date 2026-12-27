@@ -71,8 +71,6 @@ If your browser shows a certificate warning, Let's Encrypt could not reach the s
 internet (check your hosting provider's firewall too) and run `sudo anycall-switch-https renew`. The switch
 also tries again by itself every hour.
 
-A reseller's own domain gets its certificate by itself within the hour after it shows as connected.
-
 ### SIP address shown to customers and apps
 
 Phones and the mobile apps must reach Asterisk directly, not through a web proxy such as Cloudflare.
