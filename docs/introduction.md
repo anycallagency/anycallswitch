@@ -63,7 +63,7 @@ Some things have two names on the screens. They mean the same.
 | Any Call API key | Required. The installer checks it first, and calls run only while the key is valid. See [Any Call link](any-call-link.md) |
 | A carrier | At least one company that accepts your calls |
 
-How many calls a server can hold depends on its processor, network and codecs. In our own load test, one 8-core server held 1,075 calls at once with audio in both directions. Test your own server before you promise a number to customers.
+How many calls a server can hold depends on its processor, network and codecs. In our own load test on 26 December 2026, a server with 8 virtual cores and 16 GB of RAM ran 750 calls at once with room to spare and reached 1,075 at its limit, with audio in both directions. Recording calls or changing the audio format lowers this a lot. Test your own server before you promise a number to customers.
 
 ## What it does not do
 
