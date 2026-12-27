@@ -3092,12 +3092,11 @@ const zoneLabel = (z) => {
   } catch { return z; }
 };
 function timezoneField(st) {
-  let mine = "", all = [];
-  try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; all = Intl.supportedValuesOf("timeZone"); } catch { /* old browser */ }
-  const list = [...new Set([mine, "UTC", st.timezone, ...all].filter(Boolean))];
+  const mine = browserZone();
+  const list = [...new Set([mine, "UTC", st.timezone, ...zoneList()].filter(Boolean))];
   return { name: "timezone", label: "Time zone", type: "select", search: true,
     show: (v) => (v.timezone ? zoneLabel(v.timezone) : "Not chosen"),
-    options: [["", "Not chosen: days are counted in UTC, times show in each browser's zone"], ...list.map((z) => [z, zoneLabel(z) + (z === mine ? " · this browser" : "")])],
+    options: [["", "Not chosen (days in UTC, times as in the browser)"], ...list.map((z) => [z, zoneLabel(z) + (z === mine ? " · this browser" : "")])],
     help: "The clock the whole switch runs on.",
     more: "Today, this month, reports, number rent, daily limits, the backup hour and calling hours follow it, and staff, customers and resellers all see times in it. Stored records do not change: choosing another zone shows the same calls on that zone's days." };
 }
@@ -3120,7 +3119,7 @@ function currencyField(st) {
         const c = code.value;
         rateRow.hidden = c === "USD"; rateText.textContent = `1 US dollar in ${c}`; rate.placeholder = c === d.currency ? String(d.usd_rate) : "for example 0.92";
         note.hidden = c === d.currency;
-        note.replaceChildren(h("b", {}, "Amounts are not converted. "), `10.00 ${d.currency} becomes 10.00 ${c}, in balances, plans, rates and old records. ${accounts} change to ${c}.`);
+        note.replaceChildren(h("b", {}, "Amounts are not converted. "), `10.00 ${d.currency} becomes 10.00 ${c}, in balances, plans, rates and old records.${d.customers + d.resellers > 0 ? ` ${accounts} change to ${c}.` : ""}`);
       };
       code.addEventListener("change", () => { if (code.value !== d.currency) rate.value = ""; redraw(); });
       redraw();

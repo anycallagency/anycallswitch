@@ -56,7 +56,7 @@ const acsIvr = (() => {
       if (!stepIn(f, id)) return id;
     }
   };
-  const myZone = () => { if (ZONE) return ZONE; try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
+  const myZone = () => ZONE || browserZone() || "UTC";
   function newStep(f, type) {
     const st = { id: newId(f), type, x: 0, y: 0, links: {}, prompt: {} };
     if (type === "digits") Object.assign(st, { wait_secs: 5, tries: 3 });
@@ -733,8 +733,7 @@ const acsIvr = (() => {
             { label: "Copy to Monday to Friday", onSelect: () => use(day, DAYS.slice(0, 5).map(([x]) => x)) },
             { label: "Copy to every day", onSelect: () => use(day, DAYS.map(([x]) => x)) }], `More for ${label}`) : null);
       };
-      const zones = (() => { try { return Intl.supportedValuesOf("timeZone"); } catch { return []; } })();
-      const tz = h("select", { disabled: !edit || null, onchange: () => setter(st, "tz")(tz.value) }, [...new Set(["UTC", st.tz || "UTC", myZone(), ...zones])].map((z) => h("option", { value: z, selected: z === (st.tz || "UTC") || null }, z.replace(/_/g, " "))));
+      const tz = h("select", { disabled: !edit || null, onchange: () => setter(st, "tz")(tz.value) }, [...new Set(["UTC", st.tz || "UTC", myZone(), ...zoneList()])].map((z) => h("option", { value: z, selected: z === (st.tz || "UTC") || null }, z.replace(/_/g, " "))));
       const days = st.holidays || [];
       const addDay = h("input", { type: "date", "aria-label": "Closed date", "data-k": "holiday" });
       const putDay = () => { if (addDay.value && !days.includes(addDay.value)) setter(st, "holidays", false)([...days, addDay.value].sort()); };

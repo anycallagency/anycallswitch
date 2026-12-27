@@ -214,6 +214,18 @@ const phoneNum = (n) => String(n ?? "").trim().replace(/^\+(?=[\d(])/, "");
 const pad2 = (n) => String(n).padStart(2, "0");
 /* The switch's time zone (Settings → General → Time zone). Empty until the admin chooses one: times then read in the
    browser's own zone and the server's days are UTC days. setZone(name) is called with /api/brand's "timezone". */
+// Browsers still list some places under old names. People search for the names of today, so lists show those.
+const ZONE_NOW = { "Africa/Asmera": "Africa/Asmara", "America/Buenos_Aires": "America/Argentina/Buenos_Aires", "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Coral_Harbour": "America/Atikokan", "America/Cordoba": "America/Argentina/Cordoba", "America/Godthab": "America/Nuuk", "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Jujuy": "America/Argentina/Jujuy", "America/Louisville": "America/Kentucky/Louisville", "America/Mendoza": "America/Argentina/Mendoza", "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu", "Asia/Rangoon": "Asia/Yangon", "Asia/Saigon": "Asia/Ho_Chi_Minh", "Atlantic/Faeroe": "Atlantic/Faroe", "Europe/Kiev": "Europe/Kyiv",
+  "Pacific/Enderbury": "Pacific/Kanton", "Pacific/Ponape": "Pacific/Pohnpei", "Pacific/Truk": "Pacific/Chuuk" };
+const zoneNow = (z) => { // an old browser may know only the old name
+  if (ZONE_NOW[z]) try { new Intl.DateTimeFormat("en-US", { timeZone: ZONE_NOW[z] }); return ZONE_NOW[z]; } catch { /* keep it */ }
+  return z;
+};
+const browserZone = () => { try { return zoneNow(Intl.DateTimeFormat().resolvedOptions().timeZone || ""); } catch { return ""; } };
+const zoneList = () => { try { return Intl.supportedValuesOf("timeZone").map(zoneNow).sort(); } catch { return []; } };
 let ZONE = "", zoneFormat = null;
 function setZone(name) {
   try {
