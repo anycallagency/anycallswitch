@@ -83,7 +83,7 @@ Your customers can call with the Any Call app. It signs in to your own switch.
 | iPhone | [TestFlight beta](https://testflight.apple.com/join/ZdGXubfK) | Not yet. Use a SIP app |
 
 The app has calls, balance, rates, numbers and call history, and SMS when you switch it on.
-During a call, the Android app shows the keys the other person presses (DTMF), live on the call screen.
+During a call, both apps show the keys the other person presses (DTMF), live on the call screen.
 Other SIP apps and phones work too, for example PortSIP. See [Any Call apps](docs/web-dialer.md#any-call-apps) and
 [SIP users](docs/sip-users.md#connection-details).
 
@@ -116,7 +116,7 @@ Checked against its source code on 28 December 2026.
 | Press-1 campaigns | Yes | Yes |
 | WhatsApp campaigns | Yes | No |
 | eSIM sales | No | Yes, with QR code in the portal |
-| Phone apps | No app of its own found; any SIP app | Any Call app for Android and Windows, or any SIP app |
+| Phone apps | A browser phone, or any SIP app. No mobile or Windows app of its own found | Any Call app for Android and Windows, a web dialer, or any SIP app |
 | **Running it** | | |
 | SIP account changes | Asterisk reload | Work at once, no reload |
 | Updates | The updater makes no copy of the database first; a backup runs every night | Database copy first. If the new version does not start, the old program is put back |
