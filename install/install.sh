@@ -9,7 +9,9 @@
 #
 # Installs: MariaDB (tuned small), Asterisk 22 (built from the official source,
 # PJSIP only, realtime over ODBC), the anycall-switch service, nftables firewall
-# and fail2ban. First sign-in: root / anycallagency, changed at first login.
+# and fail2ban. The panel is served over HTTPS only (nginx, free Let's Encrypt certificate).
+# Have a name pointing at this server? Add ANYCALL_DOMAIN=panel.example.com. Without one the
+# certificate is for the server's IP address. First sign-in: root / anycallagency, changed at first login.
 #
 # An Any Call API key is required: the switch takes calls only while a valid key is connected.
 # Give it as ANYCALL_API_KEY=ack_... or type it when asked. No key, no install.
@@ -27,11 +29,15 @@ die()  { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 . /etc/os-release
 [ "${ID:-}" = debian ] && [ "${VERSION_ID%%.*}" -ge 12 ] || die "Needs Debian 12 or 13. Found: ${PRETTY_NAME:-unknown}."
 # a finished install leaves this marker; a failed one can simply be run again
-[ -f /etc/anycall-switch/.installed ] && die "Any Call Switch is already installed. Use 'anycall-switch-update' to update."
+[ -f /etc/anycall-switch/.installed ] && die "Any Call Switch is already installed. To update: git pull, then bash install/update.sh."
 MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
 [ "$MEM_MB" -ge 1700 ] || die "At least 2 GB of RAM is needed (found ${MEM_MB} MB)."
 
 # ---- Any Call API key: checked before anything is installed -----------------------------------
+if [ -n "${ANYCALL_DOMAIN:-}" ]; then
+  ANYCALL_DOMAIN="${ANYCALL_DOMAIN,,}"
+  [[ "$ANYCALL_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,}|xn--[a-z0-9-]*[a-z0-9])$ ]] || die "ANYCALL_DOMAIN must be a plain name such as panel.example.com."
+fi
 ANYCALL_API_URL="${ANYCALL_API_URL:-https://anycallagency.org/api/customer/v1}"
 case "$ANYCALL_API_URL" in https://*) ;; *) die "ANYCALL_API_URL must start with https://." ;; esac
 if [ -z "${ANYCALL_API_KEY:-}" ]; then
@@ -63,9 +69,11 @@ rand() { head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-"${1:
 say "Installing packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq --no-install-recommends sudo mariadb-server unixodbc odbc-mariadb nftables fail2ban curl ca-certificates \
+apt-get -o DPkg::Lock::Timeout=300 install -yq --no-install-recommends sudo mariadb-server unixodbc odbc-mariadb nftables fail2ban python3-systemd curl ca-certificates \
   build-essential pkg-config libedit-dev libjansson-dev libxml2-dev uuid-dev libsqlite3-dev libssl-dev libsrtp2-dev \
   libcurl4-openssl-dev unixodbc-dev xz-utils bzip2 patch wget
+# nginx and the certificate tool for HTTPS, now, so a problem shows before the long build
+bash "$HERE/https.sh" packages
 
 say "Making a 1 GB swap file (protects small servers during the Asterisk build)"
 if [ -z "$(swapon --show)" ]; then
@@ -125,7 +133,8 @@ cp -r "$HERE/asterisk" /usr/local/share/anycall-switch/asterisk
 AMI_SECRET="$(rand 32)"
 cat > /etc/anycall-switch/anycall.env <<EOF
 ANYCALL_DB_DSN=anycall:${DB_PASS}@unix(/run/mysqld/mysqld.sock)/anycall
-ANYCALL_LISTEN=:80
+ANYCALL_LISTEN=127.0.0.1:8080
+ANYCALL_TRUST_PROXY=1
 ANYCALL_AGI_LISTEN=127.0.0.1:4573
 ANYCALL_DATA_DIR=/var/lib/anycall-switch
 ANYCALL_AMI=127.0.0.1:5038
@@ -148,10 +157,9 @@ Group=anycall
 ExecStart=/usr/local/bin/anycall-switch
 Restart=always
 RestartSec=2
-# Port 80 without root. The bounding set also lets sudo switch to root, and sudo allows only
+# nginx answers on 80 and 443; the panel listens on this machine only. The bounding set also lets sudo switch to root, and sudo allows only
 # the fail2ban commands in /etc/sudoers.d/anycall-switch (the Blocked IPs page).
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_SYS_RESOURCE
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_AUDIT_WRITE CAP_SYS_RESOURCE
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -225,6 +233,7 @@ for f in "$HERE"/asterisk/*.conf; do install -m 0640 "$f" /etc/asterisk/; done
 sed -i "s/@PUBLIC_IP@/${PUBLIC_IP}/g" /etc/asterisk/pjsip.conf
 sed -i "s/@DB_PASS@/${AST_DB_PASS}/g" /etc/asterisk/res_odbc.conf
 # the switch uses the Asterisk manager (local only) to hang up and listen to live calls
+install -m 0640 /dev/null /etc/asterisk/manager.conf   # it holds a password: never world-readable
 cat > /etc/asterisk/manager.conf <<AMI
 [general]
 enabled = yes
@@ -297,8 +306,13 @@ table inet filter {
 EOF
 systemctl enable --now nftables >/dev/null
 cat > /etc/fail2ban/jail.d/anycall.conf <<'EOF'
+[DEFAULT]
+banaction = nftables-multiport
+banaction_allports = nftables-allports
+
 [sshd]
 enabled = true
+backend = systemd
 
 [asterisk]
 enabled  = true
@@ -317,19 +331,24 @@ systemctl restart fail2ban || true
 
 say "Starting services"
 systemctl daemon-reload
-systemctl enable --now asterisk anycall-switch
+systemctl enable asterisk anycall-switch
+systemctl restart asterisk anycall-switch   # restart: after a failed run they still hold the old passwords
 sleep 3
 systemctl is-active --quiet anycall-switch || die "anycall-switch did not start. See: journalctl -u anycall-switch"
 systemctl is-active --quiet asterisk || die "Asterisk did not start. See: /var/log/asterisk/messages"
 systemctl is-active --quiet fail2ban || systemctl restart fail2ban || true
 systemctl is-active --quiet fail2ban || echo "  Warning: fail2ban is not running, so SIP password guessers are not blocked. See: journalctl -u fail2ban" >&2
+
+say "Turning on HTTPS"
+PANEL_NAME="${ANYCALL_DOMAIN:-$PUBLIC_IP}"
+bash "$HERE/https.sh" "$PANEL_NAME" || die "HTTPS could not be set up. See $LOG, then run the installer again."
 touch /etc/anycall-switch/.installed
 
 cat <<EOF
 
   Any Call Switch is installed.
 
-  Panel:     http://${PUBLIC_IP}/
+  Panel:     https://${PANEL_NAME}/
   Sign in:   root / anycallagency   (you must choose a new password at first sign-in)
   SIP:       ${PUBLIC_IP}:5060 (UDP/TCP)
 
@@ -337,5 +356,5 @@ cat <<EOF
             first minutes (Settings > Default provider shows the progress).
 
   Next: add a carrier, a route group, a rate plan, then a customer and a SIP account.
-  Log: ${LOG}
+  Log: ${LOG}   (installed in $((SECONDS / 60)) min $((SECONDS % 60)) s)
 EOF

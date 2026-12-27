@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New installs always serve the panel over HTTPS, with a free Let's Encrypt certificate for the server's IP
+  address or your domain that renews by itself. `anycall-switch-https` changes the address later.
+  Updating an older install turns HTTPS on too, and resellers' connected domains get their own certificates.
+- Running the installer again after a failed run restarts Asterisk with the new passwords, and login
+  protection (fail2ban) now also starts on minimal Debian 12 servers.
 - Phone numbers and prefixes are shown without a leading "+" in the staff panel, customer portal and
   reseller portal, and in messages and money notes. Typing or pasting a "+" still works.
 - A refused API key stays refused until Any Call accepts it again, even after a restart or a lost

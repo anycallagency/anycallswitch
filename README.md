@@ -26,7 +26,6 @@
 
 ## Why Any Call Switch
 
-- **Every call is priced while it is talking.** Billing runs in real time, so a call ends before it costs more than the customer has.
 - **Small.** The whole switch is one Go program using about 18 MB of RAM. A 2 GB server runs it, Asterisk and the database.
 - **One panel for the whole business.** Outbound and inbound calls, phone numbers, SMS, eSIM, AI calling and payments, for your staff and for your customers.
 - **No build step for the UI.** The panel and portal are plain HTML, CSS and JavaScript, shipped inside the program.
@@ -48,13 +47,13 @@ sudo bash install/install.sh
 ```
 
 The installer asks for your API key (it is not shown while you type) and checks it with Any Call before it
-installs anything. It then builds the switch and sets up MariaDB, Asterisk 22, the firewall and fail2ban.
-This takes about 15 to 30 minutes, most of it building Asterisk.
+installs anything. It then builds the switch and sets up MariaDB, Asterisk 22, HTTPS with a free certificate, the firewall and fail2ban.
+This takes about 10 minutes, most of it building Asterisk.
 
-**3. Sign in.** Open `http://<your-server-ip>` and sign in as `root` / `anycallagency`. You are asked to choose
+**3. Sign in.** Open `https://<your-server-ip>` and sign in as `root` / `anycallagency`. You are asked to choose
 a new password straight away.
 
-The [install guide](docs/install.md) covers HTTPS, adding your first carrier and customer, and updates.
+The [install guide](docs/install.md) covers using your own domain, adding your first carrier and customer, and updates.
 
 ## Compared with MagnusBilling 8
 
@@ -69,7 +68,7 @@ MagnusBilling is a popular open-source billing switch. This is how version 8, as
 | Failover to the next carrier | Fixed: unavailable or congestion only | You choose the SIP codes |
 | Trunk "max calls" | Stored, not enforced when dialling | Enforced |
 | NPA-NXX prices, US state rules (LERG), surcharges | No | Yes |
-| STIR/SHAKEN signing | No | Yes |
+| STIR/SHAKEN signing | Only through a separate OpenSIPS proxy | Built in |
 | Blocking | Restricted numbers per customer | Caller ID, calling number and NPA-NXX lists for all customers, per plan or per customer, with groups; customer allow/block prefix lists |
 | Every try in the call record, with its reason | Failed calls in a separate list | Yes, in one record |
 | AI calling (voice agents, press-1 campaigns) | No | Yes |
@@ -77,14 +76,6 @@ MagnusBilling is a popular open-source billing switch. This is how version 8, as
 | Customer apps | No own app | Any Call app for Android and Windows (Switch sign-in arrives with the next app release) |
 | Translation | A few built-in languages | Translate button on panel and portal, any language |
 | Load tested | — | 1,075 calls at once with audio both ways, all connected, on one 8-core server |
-
-MagnusBilling 8 is still ahead on calling cards and PIN sign-in, IVR and queues on numbers, a trunk group per SIP account,
-and running several call servers.
-
-## The Any Call API key
-
-Create a key in your Any Call account and connect it in Settings > Default provider. The same key
-also loads SMS prices and eSIM plans.
 
 ## Built with
 

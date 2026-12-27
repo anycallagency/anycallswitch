@@ -69,6 +69,16 @@ if [ -n "${PUBLIC_IP:-}" ] && ! grep -q '^ANYCALL_PUBLIC_IP=' /etc/anycall-switc
   echo "ANYCALL_PUBLIC_IP=${PUBLIC_IP}" >> /etc/anycall-switch/anycall.env
 fi
 
+# the HTTPS command (certificate, renewal, change of address)
+[ ! -f "$HERE/https.sh" ] || install -m 0755 "$HERE/https.sh" /usr/local/sbin/anycall-switch-https
+# keep the installed copies as new as the program (anycall-switch-update uses them when it runs without a checkout)
+if [ "$CONF_SRC" = "$HERE/asterisk" ] && [ -f "$HERE/update.sh" ]; then
+  install -d /usr/local/share/anycall-switch
+  rm -rf /usr/local/share/anycall-switch/asterisk.new; cp -r "$CONF_SRC" /usr/local/share/anycall-switch/asterisk.new
+  rm -rf /usr/local/share/anycall-switch/asterisk; mv /usr/local/share/anycall-switch/asterisk.new /usr/local/share/anycall-switch/asterisk
+  install -m 0755 "$HERE/update.sh" /usr/local/sbin/anycall-switch-update.new && mv -f /usr/local/sbin/anycall-switch-update.new /usr/local/sbin/anycall-switch-update
+fi
+
 say "Restarting"
 systemctl start anycall-switch
 systemctl restart asterisk
@@ -86,4 +96,10 @@ LISTEN="$(sed -n 's/^ANYCALL_LISTEN=//p' /etc/anycall-switch/anycall.env 2>/dev/
 PORT="${LISTEN##*:}"; PORT="${PORT:-80}"
 VER="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/brand" 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
 say "Updated to ${VER:-the new version}."
+# a switch installed before HTTPS was built in: turn it on now (one behind its own proxy is left alone)
+case "$LISTEN" in
+  127.*|localhost:*|"[::1]"*) ;;
+  *) say "Turning on HTTPS"
+     /usr/local/sbin/anycall-switch-https || echo "  HTTPS could not be turned on. Fix the cause shown and run: sudo anycall-switch-https" >&2 ;;
+esac
 echo "  Backups: /var/backups/anycall-switch ($STAMP)"

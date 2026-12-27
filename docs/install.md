@@ -29,11 +29,12 @@ bash install/install.sh
 The installer asks for your API key. Paste it and press Enter (nothing is shown while you type).
 It checks the key with Any Call first; if Any Call does not accept the key, nothing is installed.
 
-Then it installs everything by itself. This takes about 15 to 30 minutes, most of it building Asterisk:
+Then it installs everything by itself. This takes about 10 minutes, most of it building Asterisk:
 
 - the Any Call Switch program, built from this checkout (Go is downloaded and checked automatically)
 - MariaDB, tuned for a small server
 - Asterisk 22, built from the official source
+- nginx with a free HTTPS certificate
 - the firewall (nftables) and fail2ban
 - a 1 GB swap file, so small servers do not run out of memory
 
@@ -43,7 +44,7 @@ Something went wrong? Fix the cause shown and run `bash install/install.sh` agai
 
 ## 3. First sign-in
 
-Open `http://<your-server-ip>` and sign in as `root` / `anycallagency`. The panel makes you choose a new
+Open `https://<your-server-ip>` and sign in as `root` / `anycallagency`. The panel makes you choose a new
 password straight away.
 
 Forgot it later? This sets the default again, with a forced change at the next sign-in:
@@ -54,17 +55,23 @@ sudo -u anycall anycall-switch reset-password
 
 ## 4. HTTPS
 
-Serve the panel over HTTPS in production. Put nginx (or another proxy) on the same server in front of it:
+The panel is always served over HTTPS; port 80 only redirects. The installer sets up nginx and a free
+[Let's Encrypt](https://letsencrypt.org/repository/) certificate that renews by itself (installing accepts
+their subscriber agreement). It works without a domain: the certificate is then for your server's IP address.
 
-1. In `/etc/anycall-switch/anycall.env` set `ANYCALL_LISTEN=127.0.0.1:8080` and `ANYCALL_TRUST_PROXY=1`,
-   then `systemctl restart anycall-switch`.
-2. Let the proxy answer on 443 with your certificate, pass everything to `http://127.0.0.1:8080`, and send
-   `X-Real-IP $remote_addr`, `X-Forwarded-Proto https` and the WebSocket headers
-   (`Upgrade $http_upgrade`, `Connection "upgrade"`) so the Web Dialer works.
-3. Make port 80 redirect to `https://`.
+To use your own name, point it at the server (an A record), then run:
 
-The switch believes `X-Real-IP` and `X-Forwarded-Proto` only from a proxy on the same server (127.0.0.1),
-and marks its sign-in cookies `Secure` once requests arrive over HTTPS.
+```bash
+sudo anycall-switch-https panel.example.com
+```
+
+Or give it at install time: `ANYCALL_DOMAIN=panel.example.com bash install/install.sh`.
+
+If your browser shows a certificate warning, Let's Encrypt could not reach the server yet. Open port 80 to the
+internet (check your hosting provider's firewall too) and run `sudo anycall-switch-https renew`. The switch
+also tries again by itself every hour.
+
+A reseller's own domain gets its certificate by itself within the hour after it shows as connected.
 
 ### SIP address shown to customers and apps
 
@@ -105,4 +112,5 @@ bash install/update.sh
 
 The updater builds the new version, saves the database and the Asterisk config to
 `/var/backups/anycall-switch` first, keeps this server's own IP and passwords, and puts the old program back
-if the database update fails.
+if the database update fails. A switch installed before HTTPS was built in is moved to HTTPS by the update; after
+that, use `sudo anycall-switch-https panel.example.com` if you want your own name.
